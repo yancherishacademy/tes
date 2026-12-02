@@ -669,7 +669,7 @@ const SETTINGS_KW = [
   ['mountain', kw_('gunung|bukit|pegunungan|puncak', 'mountain|hill', 'gi')],
   ['city',     kw_('\\bkota(?:nya)?\\b|perkotaan|jalan raya|gedung|toko(?!h)|pasar', 'city|town|street|shop', 'gi')],
   ['school',   kw_('sekolah|\\bkelas|guru|murid', 'school|classroom|teacher', 'gi')],
-  ['village',  kw_('\\bdesa\\b|pedesaan|kampung|sawah|ladang|kandang', 'village|farm', 'gi')],
+  ['village',  kw_('\\bdesa\\b|pedesaan|kampung|sawah|ladang|kandang|(?:depan|luar|halaman|pekarangan|teras) rumah|di teras', 'village|farm|front yard|outside the house', 'gi')],
   ['room',     kw_('rumah|kamar|dapur|ruang|kasur', 'home|house|room|kitchen|bed', 'gi')],
   ['park',     kw_('taman|kebun|bunga', 'park|garden|flower', 'gi')],
   ['space',    kw_('angkasa|planet|roket|bulan purnama|galaksi', 'space|rocket|galaxy', 'gi')]
@@ -692,6 +692,7 @@ const EMOTION_KW = [
 ];
 const ACTION_KW = [
   ['idle',  kw_('diam di tempat|diam saja|berdiri diam|berdiri saja|(?:^|[^\\w])diam(?:[^\\w]|$)|mematung', 'stand still|stays still')],
+  ['flex',  kw_('binaragawan|pamer otot|memamerkan otot|mengangkat (?:kedua )?(?:tangan|lengan)|angkat (?:kedua )?tangan', 'flex|flexing|muscle')],
   ['hips',  kw_('kacak pinggang|tangan di pinggang|tangan\\s+(?:\\w+\\s+){0,2}di pinggang', 'hands on hips')],
   ['sleep', kw_('tidur|terlelap|mengantuk', 'sleep|nap|asleep')],
   ['dance', kw_('menari|berdansa|joget|bernyanyi', 'dance|sing')],
@@ -810,10 +811,14 @@ function parseNarration_(text) {
     prev = { setting: setting, time: time, chars: present };
     // ekspresi awal tokoh mengikuti arahan pertamanya di adegan ini
     chars.forEach(function (c) {
-      const first = dialogues.filter(function (d) { return d.speaker === c.name && (d.emotion || d.action); })[0];
-      if (first && first.emotion) c.emotion = first.emotion;
-      // tokoh yang diberi arahan: geraknya hanya dari arahan, bukan dari kata di kalimat
-      if (first) c.action = first.action || 'idle';
+      // Tokoh yang punya kalimat sendiri di adegan ini: ekspresi & gerak HANYA dari arahannya sendiri,
+      // bukan dari suasana adegan atau arahan tokoh lain.
+      const own = dialogues.filter(function (d) { return d.speaker === c.name; });
+      if (own.length) {
+        const e = own.filter(function (d) { return d.emotion; })[0], a = own.filter(function (d) { return d.action; })[0];
+        c.emotion = e ? e.emotion : 'neutral';
+        c.action = a ? a.action : 'idle';
+      }
     });
     return { source: chunk, bubbles: bubbles, narration: narr, setting: setting, time: time, weather: weather, mood: mood, characters: chars, dialogues: dialogues };
   });
@@ -835,14 +840,20 @@ function splitSpeaker_(inside) {
 }
 
 function chunkText_(text) {
-  const paragraphs = text.split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(String);
+  // 1) Baris "(Scene 3 ...)" / "Adegan 3" / "Babak 3" selalu memulai adegan baru, walau tanpa baris kosong.
+  const marked = String(text).replace(/\n(?=[ \t]*[(\[]?[ \t]*(?:scene|adegan|babak)\b)/gi, '\n\n');
+  const paragraphs = marked.split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(String);
   const chunks = [];
   paragraphs.forEach(function (p) {
-    if (p.length <= 380) { chunks.push(p); return; }
-    const sentences = p.match(/[^.!?]+[.!?]+"?|[^.!?]+$/g) || [p];
+    // 2) Paragraf naskah (ada arahan dalam kurung atau "Nama: ...") tidak pernah dipotong:
+    //    satu paragraf = satu adegan, berapa pun panjangnya.
+    const isScript = /^[ \t]*\(/m.test(p) || new RegExp('^[ \\t]*' + NAME_RX + '[^\\n:]{0,40}:', 'm').test(p);
+    if (p.length <= 380 || isScript) { chunks.push(p); return; }
+    // 3) Paragraf cerita yang panjang dipotong per kalimat, tetapi tidak pernah di dalam ( ) atau " ".
+    const sentences = splitSentences_(p);
     let cur = '';
-    sentences.forEach(function (s) {
-      const st = s.trim();
+    sentences.forEach(function (sen) {
+      const st = sen.trim();
       const attach = /^[a-z,]/.test(st) || new RegExp('^(' + SPEECH_VERBS + ')\\b').test(st);
       if (cur && !attach && (cur + ' ' + st).length > 320) { chunks.push(cur.trim()); cur = st; }
       else cur += (cur ? ' ' : '') + st;
@@ -850,6 +861,22 @@ function chunkText_(text) {
     if (cur.trim()) chunks.push(cur.trim());
   });
   return chunks.slice(0, 60);
+}
+
+/** Pecah kalimat di . ! ? — kecuali di dalam tanda kurung atau tanda kutip. */
+function splitSentences_(p) {
+  const out = [];
+  let cur = '', depth = 0, quote = false;
+  for (let i = 0; i < p.length; i++) {
+    const ch = p.charAt(i);
+    cur += ch;
+    if (ch === '(' || ch === '[') depth++;
+    else if ((ch === ')' || ch === ']') && depth > 0) depth--;
+    else if (ch === '"') quote = !quote;
+    else if (/[.!?]/.test(ch) && !depth && !quote && /\s/.test(p.charAt(i + 1) || ' ')) { out.push(cur); cur = ''; }
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
 }
 
 function detectCharacters_(text) {
@@ -915,7 +942,7 @@ function normalizeStory_(story) {
   const TIME = ['day', 'morning', 'dusk', 'night'];
   const WEATHER = ['clear', 'rain', 'snow'];
   const EMO = ['neutral', 'happy', 'sad', 'angry', 'scared', 'surprised', 'love', 'smug'];
-  const ACT = ['idle', 'walk', 'run', 'jump', 'dance', 'wave', 'sleep', 'sit', 'hips'];
+  const ACT = ['idle', 'walk', 'run', 'jump', 'dance', 'wave', 'sleep', 'sit', 'hips', 'flex'];
   const MOOD = ['calm', 'happy', 'sad', 'angry', 'scared', 'surprised', 'love', 'smug'];
   const COLORS = ['#FF8A65', '#4FC3F7', '#AED581', '#BA68C8', '#FFD54F', '#F06292'];
   const pick = function (v, list, def) { v = String(v || '').toLowerCase(); return list.indexOf(v) >= 0 ? v : def; };
@@ -937,7 +964,7 @@ function normalizeStory_(story) {
       characters: (s.characters || []).slice(0, 4).map(function (c) {
         return { name: clean_(c.name, 40), emotion: pick(c.emotion, EMO, 'neutral'), action: pick(c.action, ACT, 'idle') };
       }).filter(function (c) { return c.name; }),
-      dialogues: (s.dialogues || []).slice(0, 20).map(function (d) {
+      dialogues: (s.dialogues || []).slice(0, 40).map(function (d) {
         const o = { speaker: clean_(d.speaker, 40) || 'Narator', text: clean_(d.text, 400) };
         if (EMO.indexOf(d.emotion) >= 0) o.emotion = d.emotion;
         if (ACT.indexOf(d.action) >= 0) o.action = d.action;

@@ -377,7 +377,15 @@
     if (e === 'love' && a === 'idle') { lh = [-20, -100]; rh = [20, -100]; }
     if (e === 'angry' && a === 'idle') { lh = [-36, -78]; rh = [36, -78]; }
     if (o.talking && a === 'idle' && e !== 'scared') rh = [50 + Math.sin(t * 4) * 6, -96 - Math.abs(Math.sin(t * 4)) * 14];
-    if (a === 'hips') {
+    if (a === 'flex') {
+      // gaya binaragawan: kedua lengan terangkat & ditekuk, sedikit berdenyut
+      const pump = Math.sin(t * 5) * 4;
+      [-1, 1].forEach(sd => {
+        ctx.beginPath(); ctx.moveTo(sd * 30, -110); ctx.lineTo(sd * 64, -118 - pump); ctx.lineTo(sd * 52, -156 - pump); ctx.stroke();
+        ellipse(ctx, sd * 60, -126 - pump, 9, 7, ctx.strokeStyle);
+        ellipse(ctx, sd * 52, -158 - pump, 8, 8, skin);
+      });
+    } else if (a === 'hips') {
       [-1, 1].forEach(sd => {
         ctx.beginPath(); ctx.moveTo(sd * 30, -108); ctx.lineTo(sd * 60, -92); ctx.lineTo(sd * 34, -76); ctx.stroke();
         ellipse(ctx, sd * 34, -76, 7, 7, skin);
