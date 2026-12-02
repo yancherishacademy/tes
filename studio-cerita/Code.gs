@@ -656,43 +656,50 @@ function saveVideo(token, data) {
 
 /* ============================== NARASI → ADEGAN ============================== */
 
+/**
+ * Kata kunci: kata Indonesia boleh berimbuhan (ber-lari, me-lompat), tetapi kata Inggris harus
+ * kata utuh, supaya "ran" tidak cocok di dalam "orang", "sat" di "satu", "sing" di "singa", dst.
+ */
+function kw_(id, en, flags) {
+  return new RegExp('(?:' + id + ')' + (en ? '|\\b(?:' + en + ')(?:s|es|ed|ing)?\\b' : ''), flags || 'i');
+}
 const SETTINGS_KW = [
-  ['forest',   /(hutan|rimba|pepohonan|pohon-pohon|forest|woods)/gi],
-  ['beach',    /(pantai|laut|samudra|ombak|pesisir|pulau|beach|sea|ocean|island)/gi],
-  ['mountain', /(gunung|bukit|pegunungan|puncak|mountain|hill)/gi],
-  ['city',     /(kota|jalan raya|gedung|toko|pasar|city|town|street|shop)/gi],
-  ['school',   /(sekolah|kelas|guru|murid|school|classroom|teacher)/gi],
-  ['village',  /(desa|kampung|sawah|ladang|kandang|village|farm)/gi],
-  ['room',     /(rumah|kamar|dapur|ruang|kasur|home|house|room|kitchen|bed)/gi],
-  ['park',     /(taman|kebun|bunga|park|garden|flower)/gi],
-  ['space',    /(angkasa|planet|roket|bulan purnama|galaksi|space|rocket|galaxy)/gi]
+  ['forest',   kw_('hutan|rimba|pepohonan|pohon-pohon', 'forest|woods', 'gi')],
+  ['beach',    kw_('pantai|laut|samudra|ombak|pesisir|pulau', 'beach|sea|ocean|island', 'gi')],
+  ['mountain', kw_('gunung|bukit|pegunungan|puncak', 'mountain|hill', 'gi')],
+  ['city',     kw_('\\bkota(?:nya)?\\b|perkotaan|jalan raya|gedung|toko(?!h)|pasar', 'city|town|street|shop', 'gi')],
+  ['school',   kw_('sekolah|\\bkelas|guru|murid', 'school|classroom|teacher', 'gi')],
+  ['village',  kw_('\\bdesa\\b|pedesaan|kampung|sawah|ladang|kandang', 'village|farm', 'gi')],
+  ['room',     kw_('rumah|kamar|dapur|ruang|kasur', 'home|house|room|kitchen|bed', 'gi')],
+  ['park',     kw_('taman|kebun|bunga', 'park|garden|flower', 'gi')],
+  ['space',    kw_('angkasa|planet|roket|bulan purnama|galaksi', 'space|rocket|galaxy', 'gi')]
 ];
 const TIME_KW = [
-  ['night',   /(malam|tengah malam|gelap gulita|night|midnight)/i],
-  ['dusk',    /(sore|senja|petang|matahari terbenam|sunset|evening)/i],
-  ['morning', /(pagi|subuh|fajar|matahari terbit|morning|dawn|sunrise)/i],
-  ['day',     /(siang|tengah hari|noon|afternoon)/i]
+  ['night',   kw_('malam|gelap gulita', 'night|midnight')],
+  ['dusk',    kw_('\\bsore|senja|petang|matahari terbenam', 'sunset|evening')],
+  ['morning', kw_('\\bpagi|subuh|fajar|matahari terbit', 'morning|dawn|sunrise')],
+  ['day',     kw_('\\bsiang|tengah hari', 'noon|afternoon')]
 ];
-const WEATHER_KW = [['rain', /(hujan|gerimis|badai|rain|storm)/i], ['snow', /(salju|snow)/i]];
+const WEATHER_KW = [['rain', kw_('hujan|gerimis|badai', 'rain|storm')], ['snow', kw_('salju', 'snow')]];
 const EMOTION_KW = [
-  ['love',      /(sayang|cinta|memeluk|berpelukan|rindu|love|hug)/i],
-  ['smug',      /(menyindir|sindir|angkuh|sombong|mengejek|ejek|sinis|licik|meremehkan|songong|congkak|smug|mock|sneer)/i],
-  ['happy',     /(senang|gembira|bahagia|tertawa|tersenyum|ceria|riang|syukur|happy|laugh|smile|joy|glad)/i],
-  ['sad',       /(sedih|menangis|kecewa|murung|pilu|terisak|sad|cry|tears|upset)/i],
-  ['angry',     /(marah|kesal|geram|murka|jengkel|angry|mad|furious)/i],
-  ['scared',    /(takut|gemetar|cemas|khawatir|ngeri|scared|afraid|fear|worried)/i],
-  ['surprised', /(terkejut|kaget|heran|takjub|terpana|tercengang|surprised|shocked|amazed)/i]
+  ['love',      kw_('sayang|cinta|memeluk|berpelukan|rindu', 'love|hug')],
+  ['smug',      kw_('menyindir|sindir|angkuh|sombong|mengejek|\\bejek|sinis|licik|meremehkan|songong|congkak', 'smug|mock|sneer')],
+  ['happy',     kw_('senang|gembira|bahagia|tertawa|tersenyum|ceria|riang|syukur', 'happy|happily|laugh|smile|joy|glad')],
+  ['sad',       kw_('sedih|menangis|kecewa|murung|pilu|terisak', 'sad|sadly|cry|cries|cried|tears|upset')],
+  ['angry',     kw_('marah|kesal|geram|murka|jengkel', 'angry|angrily|mad|furious')],
+  ['scared',    kw_('takut|gemetar|cemas|khawatir|ngeri', 'scared|afraid|fear|worried')],
+  ['surprised', kw_('terkejut|kaget|heran|takjub|terpana|tercengang', 'surprised|shocked|amazed')]
 ];
 const ACTION_KW = [
-  ['idle',  /(diam di tempat|diam saja|berdiri diam|berdiri saja|(^|[^\w])diam([^\w]|$)|mematung|stand still|stays still)/i],
-  ['hips',  /(kacak pinggang|tangan di pinggang|tangan\s+(?:\w+\s+){0,2}di pinggang|hands on hips)/i],
-  ['sleep', /(tidur|terlelap|mengantuk|sleep|nap|asleep)/i],
-  ['dance', /(menari|berdansa|joget|bernyanyi|dance|sing)/i],
-  ['jump',  /(melompat|lompat|meloncat|jump|hop)/i],
-  ['run',   /(berlari|lari|mengejar|kabur|run|ran|chase)/i],
-  ['wave',  /(melambai|menyapa|memanggil|wave|greet|call)/i],
-  ['sit',   /(duduk|bersandar|sit|sat)/i],
-  ['walk',  /(berjalan|melangkah|pergi|datang|pulang|menuju|walk|went|go|came)/i]
+  ['idle',  kw_('diam di tempat|diam saja|berdiri diam|berdiri saja|(?:^|[^\\w])diam(?:[^\\w]|$)|mematung', 'stand still|stays still')],
+  ['hips',  kw_('kacak pinggang|tangan di pinggang|tangan\\s+(?:\\w+\\s+){0,2}di pinggang', 'hands on hips')],
+  ['sleep', kw_('tidur|terlelap|mengantuk', 'sleep|nap|asleep')],
+  ['dance', kw_('menari|berdansa|joget|bernyanyi', 'dance|sing')],
+  ['jump',  kw_('melompat|\\blompat|meloncat', 'jump|hop')],
+  ['run',   kw_('berlari|\\blari|pelari|mengejar|kabur', 'run|ran|chase')],
+  ['wave',  kw_('melambai|menyapa|memanggil', 'wave|greet|call')],
+  ['sit',   kw_('(?<!pen)duduk|bersandar', 'sit|sat')],
+  ['walk',  kw_('berjalan|melangkah|pergi|datang|pulang|menuju', 'walk|went|go|came')]
 ];
 const SPEECH_VERBS = 'kata|ujar|ucap|seru|teriak|bisik|tanya|jawab|sahut|balas|pinta|gumam|said|asked|shouted|replied|whispered|cried';
 const SPEECH_VERBS_BEFORE = 'berkata|bertanya|menjawab|berteriak|berbisik|berseru|menyahut|membalas|bilang|bergumam|said|asked|shouted|replied|whispered';
