@@ -709,7 +709,7 @@ function parseNarration_(text) {
     }
 
     // Narasi = kalimat-kalimat yang tidak berisi dialog.
-    let narr = body.replace(/"[^"]*"/g, '\u00a7').replace(/\s+/g, ' ')
+    let narr = body.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/"[^"]*"/g, '\u00a7').replace(/\s+/g, ' ')
       .split(/(?<=[.!?\u00a7])\s+(?=[A-Z\u00a7])/)
       .filter(function (sen) { return sen.indexOf('\u00a7') < 0; })
       .join(' ').replace(/^[\s,.;:]+/, '').trim();
@@ -852,12 +852,60 @@ function normalizeStory_(story) {
     return sc;
   }).filter(function (s) { return s.narration || s.dialogues.length; });
 
+  const allText = scenes.map(function (s) { return s.source; }).join('\n');
+  const animalsOnly = wantsAnimals_(allText);
+  const given = {};
+  (story.characters || []).forEach(function (c) { if (c && c.name && c.kind) given[String(c.name)] = String(c.kind).toLowerCase(); });
   chars.forEach(function (c, i) {
+    c.kind = SPECIES_ALL.indexOf(given[c.name]) >= 0 ? given[c.name] : (speciesFor_(c.name, allText) || (animalsOnly ? 'animal' : 'human'));
     c.color = COLORS[i % COLORS.length];
     c.pitch = [1.0, 1.35, 0.75, 1.2, 0.9, 1.5][i % 6];
     c.skin = i % 5;
   });
   return { version: 1, characters: chars, scenes: scenes };
+}
+
+
+/* ---------- jenis tokoh: manusia atau hewan ---------- */
+const SPECIES_KW = [
+  ['turtle', 'kura-kura|kura kura|kurakura|penyu|turtle|tortoise'], ['rabbit', 'kelinci|terwelu|rabbit|bunny|hare'],
+  ['mousedeer', 'kancil'], ['deer', 'rusa|kijang|deer'], ['cat', 'kucing|cat|kitten'], ['dog', 'anjing|guguk|dog|puppy'],
+  ['bird', 'burung hantu|burung|ayam|bebek|itik|elang|merpati|angsa|bird|chicken|duck|eagle|owl'],
+  ['lion', 'singa|lion'], ['tiger', 'harimau|macan|tiger'], ['elephant', 'gajah|elephant'], ['monkey', 'monyet|kera|lutung|monkey'],
+  ['panda', 'panda'], ['bear', 'beruang|bear'], ['mouse', 'tikus|mouse|rat'], ['fox', 'rubah|serigala|fox|wolf'],
+  ['frog', 'katak|kodok|frog|toad'], ['cow', 'sapi|kerbau|cow'], ['goat', 'kambing|domba|goat|sheep']
+];
+const SPECIES_ALL = SPECIES_KW.map(function (k) { return k[0]; }).concat(['animal', 'human']);
+
+function speciesWord_(text) {
+  for (let i = 0; i < SPECIES_KW.length; i++) {
+    if (new RegExp('(^|[^a-z])(' + SPECIES_KW[i][1] + ')([^a-z]|$)', 'i').test(text)) return SPECIES_KW[i][0];
+  }
+  return null;
+}
+
+/** Tentukan jenis tokoh dari namanya atau dari kalimat seperti "seekor kucing bernama Mimi". */
+function speciesFor_(name, text) {
+  const byName = speciesWord_(name);
+  if (byName) return byName;
+  const n = name.split(' ').pop().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const words = SPECIES_KW.map(function (k) { return k[1]; }).join('|');
+  const pats = [
+    '(?:' + words + ')\\s+(?:kecil\\s+|besar\\s+|muda\\s+|tua\\s+)?(?:yang\\s+)?(?:bernama|namanya)\\s+(?:si\\s+|sang\\s+)?' + n + '\\b',
+    '\\b' + n + '\\s*,?\\s+(?:adalah\\s+|ialah\\s+|merupakan\\s+)?(?:seekor|sang|si)\\s+(?:' + words + ')',
+    '\\b' + n + '\\s+(?:adalah|ialah|merupakan)\\s+(?:' + words + ')',
+    '\\b' + n + '\\s*\\(\\s*(?:' + words + ')'
+  ];
+  for (let i = 0; i < pats.length; i++) {
+    const m = String(text).match(new RegExp(pats[i], 'i'));
+    if (m) return speciesWord_(m[0].replace(new RegExp('\\b' + n + '\\b', 'i'), ''));
+  }
+  return null;
+}
+
+/** "(jangan gambar manusia)", "semua tokohnya hewan", dll. */
+function wantsAnimals_(text) {
+  return /(jangan|bukan|tanpa|tidak)\s+(di)?(gambar(kan)?\s+)?(sebagai\s+)?manusia|semua(nya)?\s+(tokoh(nya)?\s+)?(adalah\s+)?(hewan|binatang)|tokoh(nya)?\s+(adalah\s+)?(hewan|binatang)|fabel|no humans|all animals/i.test(text);
 }
 
 /* ============================== AI (OPSIONAL) ============================== */
@@ -869,10 +917,11 @@ function aiStory_(narration) {
   const model = props.getProperty('GEMINI_MODEL') || 'gemini-2.5-flash';
   const prompt = [
     'Ubah narasi berikut menjadi naskah animasi anak yang hangat. Balas HANYA JSON valid dengan bentuk:',
-    '{"characters":[{"name":"..."}],"scenes":[{"narration":"kalimat narator singkat","setting":"meadow|forest|beach|mountain|city|school|village|room|park|space",',
+    '{"characters":[{"name":"...","kind":"human|rabbit|turtle|cat|dog|bird|lion|tiger|elephant|monkey|bear|panda|mouse|fox|deer|mousedeer|frog|cow|goat|animal"}],"scenes":[{"narration":"kalimat narator singkat","setting":"meadow|forest|beach|mountain|city|school|village|room|park|space",',
     '"time":"day|morning|dusk|night","weather":"clear|rain|snow","mood":"calm|happy|sad|angry|scared|surprised|love",',
     '"characters":[{"name":"...","emotion":"neutral|happy|sad|angry|scared|surprised|love","action":"idle|walk|run|jump|dance|wave|sleep|sit"}],',
     '"dialogues":[{"speaker":"nama karakter","text":"..."}]}]}',
+    'Isi "kind" sesuai jenis tokoh (hewan atau manusia); teks dalam kurung adalah petunjuk gambar, jangan dibacakan.',
     'Aturan: maksimal 4 karakter per adegan, 3-20 adegan, gunakan bahasa yang sama dengan narasi, jangan menambah isi yang tidak ada di cerita.',
     'NARASI:', narration
   ].join('\n');

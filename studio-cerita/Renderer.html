@@ -200,6 +200,129 @@
     }
   }
 
+
+  /* ----------------------------- HEWAN ----------------------------- */
+  // Tiap spesies: warna bulu, perut, telinga, ekor, dan ciri khas. Rig tubuh sama dengan manusia
+  // sehingga semua gerakan & ekspresi tetap berlaku.
+  const SPECIES = {
+    rabbit:   { fur: '#F1ECE6', belly: '#FFFFFF', inner: '#F6B8C8', ears: 'long', tail: 'puff', whiskers: true, nose: '#E88FA6' },
+    turtle:   { fur: '#8CC47A', belly: '#F2E3A2', shell: '#6E8B3D', shellLine: '#4E6B2A', ears: 'none', tail: 'stub', nose: '#4E6B2A' },
+    cat:      { fur: '#F4A259', belly: '#FFF1DC', inner: '#F6B8C8', ears: 'pointy', tail: 'long', whiskers: true, nose: '#E07A7A' },
+    dog:      { fur: '#C8935F', belly: '#F3E2C9', inner: '#8A5A35', ears: 'floppy', tail: 'short', nose: '#3B2A20' },
+    bird:     { fur: '#FFD166', belly: '#FFF3C4', ears: 'none', tail: 'feather', beak: '#F4A261', wings: true },
+    lion:     { fur: '#E9B44C', belly: '#F8E3B0', inner: '#C98A2E', ears: 'round', tail: 'tuft', mane: '#B5651D', nose: '#6B3E1F' },
+    tiger:    { fur: '#F08A24', belly: '#FFF4E6', inner: '#FFF4E6', ears: 'round', tail: 'long', stripes: '#3A2A1E', whiskers: true, nose: '#E07A7A' },
+    elephant: { fur: '#A9B4C2', belly: '#C9D1DB', inner: '#E7B8C4', ears: 'big', tail: 'thin', trunk: true },
+    monkey:   { fur: '#8B5E3C', belly: '#E8C9A0', inner: '#E8C9A0', ears: 'side', tail: 'curl', face: '#E8C9A0', nose: '#5B3A22' },
+    bear:     { fur: '#8D6E63', belly: '#D7B899', inner: '#D7B899', ears: 'round', tail: 'stub', nose: '#3B2A20' },
+    panda:    { fur: '#FFFFFF', belly: '#FFFFFF', inner: '#2B2A33', ears: 'roundDark', tail: 'stub', patches: '#2B2A33', nose: '#2B2A33', limbs: '#2B2A33' },
+    mouse:    { fur: '#B0AFB8', belly: '#EDE7F0', inner: '#F6B8C8', ears: 'bigRound', tail: 'thin', whiskers: true, nose: '#E88FA6' },
+    fox:      { fur: '#E8743B', belly: '#FFF4EA', inner: '#3B2A20', ears: 'pointy', tail: 'bushy', whiskers: true, nose: '#2B2A33' },
+    deer:     { fur: '#B9824F', belly: '#F1DCC0', inner: '#F1DCC0', ears: 'pointy', tail: 'puff', antlers: true, spots: '#F1DCC0', nose: '#3B2A20' },
+    mousedeer:{ fur: '#A8703F', belly: '#EBD3B0', inner: '#EBD3B0', ears: 'pointy', tail: 'puff', nose: '#3B2A20' },
+    frog:     { fur: '#7CC46A', belly: '#DDF2B5', ears: 'none', tail: 'none', frogEyes: true },
+    cow:      { fur: '#FFFFFF', belly: '#FFFFFF', inner: '#F6B8C8', ears: 'side', tail: 'tuft', horns: true, patches: '#3A3A3A', nose: '#F6B8C8', snout: '#F6C9D2' },
+    goat:     { fur: '#ECE6DA', belly: '#FFFFFF', inner: '#F6B8C8', ears: 'side', tail: 'puff', horns: true, beard: true, nose: '#8A7A6A' },
+    animal:   { fur: '#C49A6C', belly: '#EEDCC4', inner: '#EEDCC4', ears: 'round', tail: 'short', nose: '#3B2A20' }
+  };
+  const SPECIES_WORDS = [
+    ['turtle', /kura[- ]?kura|penyu|turtle|tortoise/i], ['rabbit', /kelinci|terwelu|rabbit|bunny|\bhare\b/i],
+    ['mousedeer', /kancil/i], ['deer', /\brusa\b|kijang|\bdeer\b/i], ['cat', /kucing|\bcat\b|kitten/i], ['dog', /anjing|guguk|\bdog\b|puppy/i],
+    ['bird', /burung|\bayam\b|bebek|\bitik\b|elang|merpati|angsa|\bbird\b|chicken|\bduck\b|eagle|\bowl\b/i],
+    ['lion', /singa|\blion\b/i], ['tiger', /harimau|macan|tiger/i], ['elephant', /gajah|elephant/i], ['monkey', /monyet|\bkera\b|lutung|monkey/i],
+    ['panda', /panda/i], ['bear', /beruang|\bbear\b/i], ['mouse', /tikus|\bmouse\b|\brat\b/i], ['fox', /rubah|serigala|\bfox\b|\bwolf\b/i],
+    ['frog', /katak|kodok|\bfrog\b|\btoad\b/i], ['cow', /\bsapi\b|kerbau|\bcow\b/i], ['goat', /kambing|domba|\bgoat\b|sheep/i]
+  ];
+  function speciesOf(ch) {
+    if (ch.kind) return ch.kind === 'human' ? null : (SPECIES[ch.kind] ? ch.kind : 'animal');
+    const hit = SPECIES_WORDS.find(w => w[1].test(ch.name || ''));
+    return hit ? hit[0] : null;
+  }
+
+  /** Bagian di belakang badan: ekor, tempurung, sayap. */
+  function animalBack(ctx, sp, t) {
+    ctx.save(); ctx.lineCap = 'round';
+    const wag = Math.sin(t * 5) * 0.25;
+    ctx.translate(-30, -62); ctx.rotate(wag);
+    ctx.strokeStyle = shade(sp.fur, -0.1); ctx.fillStyle = shade(sp.fur, -0.05);
+    if (sp.tail === 'puff') ellipse(ctx, -4, 0, 12, 12, sp.belly);
+    else if (sp.tail === 'long') { ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-40, 10, -50, -40, -30, -60); ctx.stroke(); }
+    else if (sp.tail === 'thin') { ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-30, 15, -45, -10, -55, -25); ctx.stroke(); }
+    else if (sp.tail === 'curl') { ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-45, 0, -45, -55, -20, -55); ctx.arc(-24, -45, 10, -1.2, 2.5); ctx.stroke(); }
+    else if (sp.tail === 'bushy') { ctx.beginPath(); ctx.ellipse(-30, -18, 32, 16, -0.7, 0, TAU); ctx.fill(); ellipse(ctx, -52, -38, 10, 8, sp.belly); }
+    else if (sp.tail === 'tuft') { ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-35, 5, -45, -30); ctx.stroke(); ellipse(ctx, -46, -34, 8, 10, sp.mane || shade(sp.fur, -0.4)); }
+    else if (sp.tail === 'feather') { ctx.fillStyle = shade(sp.fur, -0.12); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-38, -20); ctx.lineTo(-30, 8); ctx.lineTo(-40, 18); ctx.closePath(); ctx.fill(); }
+    else if (sp.tail === 'short' || sp.tail === 'stub') { ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-18, sp.tail === 'short' ? -16 : -2); ctx.stroke(); }
+    ctx.restore();
+    if (sp.shell) {
+      ellipse(ctx, 0, -90, 50, 54, sp.shell);
+      ctx.strokeStyle = sp.shellLine; ctx.lineWidth = 3;
+      for (let i = -1; i <= 1; i += 2) { ctx.beginPath(); ctx.ellipse(i * 40, -90, 9, 30, 0, 0, TAU); ctx.stroke(); }
+    }
+    if (sp.wings) {
+      ctx.fillStyle = shade(sp.fur, -0.1);
+      [-1, 1].forEach(sd => { ctx.save(); ctx.translate(sd * 34, -100); ctx.rotate(sd * (0.5 + Math.sin(t * 6) * 0.15)); ctx.beginPath(); ctx.ellipse(0, 22, 12, 30, 0, 0, TAU); ctx.fill(); ctx.restore(); });
+    }
+  }
+  /** Ciri di badan: perut, garis, totol, tempurung depan. */
+  function animalBelly(ctx, sp) {
+    if (sp.shell) { ellipse(ctx, 0, -86, 28, 36, sp.belly); ctx.strokeStyle = shade(sp.belly, -0.15); ctx.lineWidth = 2; for (let y = -106; y <= -66; y += 14) { ctx.beginPath(); ctx.moveTo(-22, y); ctx.lineTo(22, y); ctx.stroke(); } return; }
+    ellipse(ctx, 0, -80, 24, 30, sp.belly);
+    if (sp.stripes) { ctx.strokeStyle = sp.stripes; ctx.lineWidth = 4; [-30, 30].forEach(x => { for (let y = -112; y < -60; y += 16) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x * 0.7, y + 6); ctx.stroke(); } }); }
+    if (sp.patches) { ellipse(ctx, -24, -100, 10, 13, sp.patches); ellipse(ctx, 26, -70, 9, 11, sp.patches); }
+    if (sp.spots) { [[-26, -98], [24, -104], [-20, -66], [28, -76]].forEach(p => ellipse(ctx, p[0], p[1], 4, 4, sp.spots)); }
+  }
+  /** Kepala hewan (di belakang mata & mulut). */
+  function animalHead(ctx, sp, hy, t) {
+    const dark = shade(sp.fur, -0.12), inner = sp.inner || sp.belly;
+    // di belakang kepala
+    if (sp.mane) { ctx.fillStyle = sp.mane; for (let i = 0; i < 14; i++) { const a = i / 14 * TAU; ellipse(ctx, Math.cos(a) * 44, hy + Math.sin(a) * 42, 16, 16, sp.mane); } }
+    if (sp.antlers) { ctx.strokeStyle = '#8A5A35'; ctx.lineWidth = 5; ctx.lineCap = 'round'; [-1, 1].forEach(sd => { ctx.beginPath(); ctx.moveTo(sd * 16, hy - 34); ctx.lineTo(sd * 30, hy - 70); ctx.moveTo(sd * 24, hy - 54); ctx.lineTo(sd * 42, hy - 60); ctx.moveTo(sd * 28, hy - 64); ctx.lineTo(sd * 20, hy - 82); ctx.stroke(); }); }
+    if (sp.horns) { ctx.fillStyle = '#EADBC0'; [-1, 1].forEach(sd => { ctx.beginPath(); ctx.moveTo(sd * 18, hy - 32); ctx.quadraticCurveTo(sd * 34, hy - 52, sd * 40, hy - 46); ctx.quadraticCurveTo(sd * 32, hy - 36, sd * 28, hy - 26); ctx.fill(); }); }
+    const ear = (sd) => {
+      ctx.save(); ctx.scale(sd, 1);
+      if (sp.ears === 'long') { const f = Math.sin(t * 2) * 0.06; ctx.save(); ctx.translate(18, hy - 30); ctx.rotate(0.15 + f); ellipse(ctx, 0, -40, 12, 42, sp.fur); ellipse(ctx, 0, -38, 6, 32, inner); ctx.restore(); }
+      else if (sp.ears === 'pointy') { ctx.fillStyle = sp.fur; ctx.beginPath(); ctx.moveTo(14, hy - 30); ctx.lineTo(36, hy - 70); ctx.lineTo(44, hy - 20); ctx.fill(); ctx.fillStyle = inner; ctx.beginPath(); ctx.moveTo(22, hy - 32); ctx.lineTo(35, hy - 58); ctx.lineTo(39, hy - 28); ctx.fill(); }
+      else if (sp.ears === 'round') { ellipse(ctx, 32, hy - 32, 15, 15, sp.fur); ellipse(ctx, 32, hy - 32, 8, 8, inner); }
+      else if (sp.ears === 'roundDark') { ellipse(ctx, 32, hy - 32, 15, 15, '#2B2A33'); }
+      else if (sp.ears === 'bigRound') { ellipse(ctx, 34, hy - 34, 24, 24, sp.fur); ellipse(ctx, 34, hy - 34, 15, 15, inner); }
+      else if (sp.ears === 'big') { ctx.save(); ctx.translate(40, hy - 2); ctx.rotate(Math.sin(t * 2.5) * 0.08); ellipse(ctx, 10, 0, 30, 40, sp.fur); ellipse(ctx, 12, 2, 20, 28, inner); ctx.restore(); }
+      else if (sp.ears === 'floppy') { ctx.save(); ctx.translate(34, hy - 26); ctx.rotate(0.35 + Math.sin(t * 4) * 0.08); ellipse(ctx, 6, 22, 12, 28, sp.inner); ctx.restore(); }
+      else if (sp.ears === 'side') { ctx.save(); ctx.translate(44, hy - 14); ctx.rotate(0.4); ellipse(ctx, 6, 0, 16, 9, sp.fur); ellipse(ctx, 7, 0, 9, 5, inner); ctx.restore(); }
+      ctx.restore();
+    };
+    ear(-1); ear(1);
+    if (sp.frogEyes) { ellipse(ctx, -16, hy - 22, 16, 15, sp.fur); ellipse(ctx, 16, hy - 22, 16, 15, sp.fur); }
+    // kepala
+    ellipse(ctx, 0, hy, 42, 39, sp.fur);
+    if (sp.patches && sp.ears === 'roundDark') { ellipse(ctx, -15, hy - 2, 11, 13, sp.patches); ellipse(ctx, 15, hy - 2, 11, 13, sp.patches); }
+    if (sp.face) ellipse(ctx, 0, hy + 4, 32, 28, sp.face);
+    if (sp.stripes) { ctx.strokeStyle = sp.stripes; ctx.lineWidth = 4; [[-10, -38, -6, -26], [0, -40, 0, -28], [10, -38, 6, -26], [-40, -6, -30, -2], [40, -6, 30, -2]].forEach(l => { ctx.beginPath(); ctx.moveTo(l[0], hy + l[1]); ctx.lineTo(l[2], hy + l[3]); ctx.stroke(); }); }
+    if (sp.patches && sp.ears !== 'roundDark') ellipse(ctx, -24, hy - 18, 12, 10, sp.patches);
+    // moncong & hidung
+    if (!sp.beak && !sp.trunk && !sp.frogEyes) {
+      ellipse(ctx, 0, hy + 16, 19, 13, sp.snout || sp.belly);
+      ellipse(ctx, 0, hy + 7, 6, 4.5, sp.nose || '#3B2A20');
+    }
+    if (sp.beard) { ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.moveTo(-6, hy + 30); ctx.lineTo(0, hy + 48); ctx.lineTo(6, hy + 30); ctx.fill(); }
+  }
+  /** Ciri wajah yang digambar di atas mata & mulut. */
+  function animalFace(ctx, sp, hy, t, talking) {
+    if (sp.whiskers) { ctx.strokeStyle = 'rgba(60,50,50,.55)'; ctx.lineWidth = 1.8; [-1, 1].forEach(sd => { [-4, 3].forEach(dy => { ctx.beginPath(); ctx.moveTo(sd * 18, hy + 14 + dy); ctx.lineTo(sd * 40, hy + 10 + dy * 2); ctx.stroke(); }); }); }
+    if (sp.trunk) {
+      const sw = Math.sin(t * 2) * 8 + (talking ? Math.sin(t * 12) * 4 : 0);
+      ctx.strokeStyle = sp.fur; ctx.lineWidth = 15; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(0, hy + 6); ctx.bezierCurveTo(0, hy + 40, 14 + sw, hy + 50, 22 + sw, hy + 34); ctx.stroke();
+      ctx.strokeStyle = shade(sp.fur, -0.15); ctx.lineWidth = 2; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(-6, hy + 18 + k * 8); ctx.lineTo(6, hy + 18 + k * 8); ctx.stroke(); }
+    }
+    if (sp.beak) {
+      const open = talking ? Math.abs(Math.sin(t * 15)) * 7 : 0;
+      ctx.fillStyle = sp.beak;
+      ctx.beginPath(); ctx.moveTo(-11, hy + 8); ctx.lineTo(11, hy + 8); ctx.lineTo(0, hy + 22 - open * 0.3); ctx.fill();
+      ctx.fillStyle = shade(sp.beak, -0.15); ctx.beginPath(); ctx.moveTo(-8, hy + 12 + open); ctx.lineTo(8, hy + 12 + open); ctx.lineTo(0, hy + 22 + open); ctx.fill();
+    }
+  }
+
   /* ----------------------------- KARAKTER ----------------------------- */
   function drawCharacter(ctx, ch, o) {
     // o: {x, y, s, face, look, emotion, action, talking, t}
@@ -224,9 +347,12 @@
     }
     ctx.translate(tremble, -lift); ctx.rotate(rot + lean * o.face); ctx.scale(o.face * breathe, 2 - breathe);
 
-    const body = ch.color || '#FF8A65', skin = SKINS[(ch.skin || 0) % SKINS.length], hair = HAIR[(ch.index || 0) % HAIR.length];
+    const sp = SPECIES[speciesOf(ch)] || null;
+    const body = sp ? sp.fur : (ch.color || '#FF8A65'), skin = sp ? (sp.limbs || sp.fur) : SKINS[(ch.skin || 0) % SKINS.length];
+    const hair = sp ? shade(sp.fur, -0.45) : HAIR[(ch.index || 0) % HAIR.length];
+    if (sp) animalBack(ctx, sp, t);
     // kaki
-    ctx.strokeStyle = shade(body, -0.35); ctx.lineWidth = 13; ctx.lineCap = 'round';
+    ctx.strokeStyle = sp ? (sp.limbs || shade(sp.fur, -0.08)) : shade(body, -0.35); ctx.lineWidth = sp ? 15 : 13; ctx.lineCap = 'round';
     [[-14, legSwing], [14, -legSwing]].forEach(l => {
       ctx.beginPath(); ctx.moveTo(l[0], -50);
       if (a === 'sit') ctx.lineTo(l[0] + 26, -6); else ctx.lineTo(l[0] + Math.sin(l[1]) * 34, -50 + Math.cos(l[1]) * 48);
@@ -234,9 +360,13 @@
     });
     // badan
     ctx.fillStyle = body; ctx.beginPath(); ctx.ellipse(0, -88, 38, 46, 0, 0, TAU); ctx.fill();
-    ellipse(ctx, 0, -78, 22, 26, shade(body, 0.12));
+    if (sp) {
+      animalBelly(ctx, sp);
+      // syal berwarna khas tiap tokoh, agar dua hewan sejenis tetap bisa dibedakan
+      ctx.fillStyle = ch.color || '#E07A5F'; rr(ctx, -28, -120, 56, 11, 5.5); ctx.fill(); ctx.beginPath(); ctx.moveTo(12, -112); ctx.lineTo(22, -92); ctx.lineTo(8, -96); ctx.closePath(); ctx.fill();
+    } else ellipse(ctx, 0, -78, 22, 26, shade(body, 0.12));
     // lengan
-    ctx.strokeStyle = shade(body, -0.12); ctx.lineWidth = 11;
+    ctx.strokeStyle = sp ? (sp.limbs || shade(sp.fur, -0.04)) : shade(body, -0.12); ctx.lineWidth = sp ? 12 : 11;
     const arm = (side, hx, hy) => { ctx.beginPath(); ctx.moveTo(side * 30, -108); ctx.quadraticCurveTo(side * 44, (hy - 108) / 2 - 100, hx, hy); ctx.stroke(); ellipse(ctx, hx, hy, 7, 7, skin); };
     let lh = [-46, -62], rh = [46, -62];
     if (a === 'wave') rh = [52 + Math.sin(t * 9) * 14, -170];
@@ -261,8 +391,11 @@
       ctx.drawImage(o.photo, -44, -44, 88, 88);
       ctx.restore();
     } else {
-    ellipse(ctx, 0, hy, 42, 40, skin);
-    ctx.fillStyle = hair; ctx.beginPath(); ctx.arc(0, hy - 2, 43, Math.PI * 1.02, Math.PI * 1.98); ctx.quadraticCurveTo(18, hy - 20, -6, hy - 26); ctx.quadraticCurveTo(-28, hy - 14, -42, hy - 6); ctx.fill();
+    if (sp) animalHead(ctx, sp, hy, t);
+    else {
+      ellipse(ctx, 0, hy, 42, 40, skin);
+      ctx.fillStyle = hair; ctx.beginPath(); ctx.arc(0, hy - 2, 43, Math.PI * 1.02, Math.PI * 1.98); ctx.quadraticCurveTo(18, hy - 20, -6, hy - 26); ctx.quadraticCurveTo(-28, hy - 14, -42, hy - 6); ctx.fill();
+    }
     // mata
     const blink = (t * 0.9 + (ch.index || 0) * 0.37) % 3.6 < 0.13;
     const lx = clamp(o.look, -1, 1) * 3 * o.face;
@@ -285,9 +418,10 @@
     // pipi
     if (e === 'happy' || e === 'love' || e === 'neutral') { ellipse(ctx, -26, hy + 10, 7, 4.5, 'rgba(240,120,120,.35)'); ellipse(ctx, 26, hy + 10, 7, 4.5, 'rgba(240,120,120,.35)'); }
     // mulut
-    const my = hy + 18;
+    const my = sp && !sp.beak && !sp.trunk && !sp.frogEyes ? hy + 22 : hy + 18;
     ctx.strokeStyle = '#7A2E2E'; ctx.lineWidth = 3; ctx.fillStyle = '#7A2E2E';
-    if (o.talking) { ellipse(ctx, 0, my, 8, 2 + Math.abs(Math.sin(t * 15)) * 7, '#7A2E2E'); }
+    if (sp && sp.beak) { /* paruh digambar di animalFace */ }
+    else if (o.talking) { ellipse(ctx, 0, my, 8, 2 + Math.abs(Math.sin(t * 15)) * 7, '#7A2E2E'); }
     else if (a === 'sleep') { ellipse(ctx, 0, my, 4, 3, '#7A2E2E'); }
     else if (e === 'happy' || e === 'love') { ctx.beginPath(); ctx.arc(0, my - 6, 11, 0.15 * Math.PI, 0.85 * Math.PI); ctx.fill(); }
     else if (e === 'sad') { ctx.beginPath(); ctx.arc(0, my + 8, 9, 1.2 * Math.PI, 1.8 * Math.PI); ctx.stroke(); }
@@ -296,6 +430,7 @@
     else if (e === 'scared') { ctx.beginPath(); for (let x = -9; x <= 9; x += 3) ctx.lineTo(x, my + (x / 3 % 2 ? 2 : -2)); ctx.stroke(); }
     else { ctx.beginPath(); ctx.arc(0, my - 4, 7, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke(); }
     }
+    if (sp && !o.photo) animalFace(ctx, sp, hy, t, o.talking);
     // efek
     if (e === 'sad') { const ty = (t * 40) % 40; ellipse(ctx, -18, hy + 6 + ty, 3, 5, 'rgba(110,180,240,.9)'); }
     if (e === 'scared') ellipse(ctx, 34, hy - 20 + Math.sin(t * 6) * 2, 4, 7, 'rgba(110,180,240,.9)');
