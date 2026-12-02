@@ -676,7 +676,7 @@ const TIME_KW = [
 const WEATHER_KW = [['rain', /(hujan|gerimis|badai|rain|storm)/i], ['snow', /(salju|snow)/i]];
 const EMOTION_KW = [
   ['love',      /(sayang|cinta|memeluk|berpelukan|rindu|love|hug)/i],
-  ['smug',      /(menyindir|sindir|angkuh|sombong|mengejek|ejek|sinis|meremehkan|songong|congkak|smug|mock|sneer)/i],
+  ['smug',      /(menyindir|sindir|angkuh|sombong|mengejek|ejek|sinis|licik|meremehkan|songong|congkak|smug|mock|sneer)/i],
   ['happy',     /(senang|gembira|bahagia|tertawa|tersenyum|ceria|riang|syukur|happy|laugh|smile|joy|glad)/i],
   ['sad',       /(sedih|menangis|kecewa|murung|pilu|terisak|sad|cry|tears|upset)/i],
   ['angry',     /(marah|kesal|geram|murka|jengkel|angry|mad|furious)/i],
@@ -684,6 +684,7 @@ const EMOTION_KW = [
   ['surprised', /(terkejut|kaget|heran|takjub|terpana|tercengang|surprised|shocked|amazed)/i]
 ];
 const ACTION_KW = [
+  ['idle',  /(diam di tempat|diam saja|berdiri diam|berdiri saja|(^|[^\w])diam([^\w]|$)|mematung|stand still|stays still)/i],
   ['hips',  /(kacak pinggang|tangan di pinggang|tangan\s+(?:\w+\s+){0,2}di pinggang|hands on hips)/i],
   ['sleep', /(tidur|terlelap|mengantuk|sleep|nap|asleep)/i],
   ['dance', /(menari|berdansa|joget|bernyanyi|dance|sing)/i],
@@ -884,7 +885,13 @@ function charactersIn_(text, characters) {
   });
 }
 
+/** Buang frasa yang dinegasikan ("tidak berlari-lari", "jangan sedih") agar tidak dianggap perintah. */
+function stripNegation_(text) {
+  return String(text || '').replace(/(^|[^\w])(tidak|tak|jangan|tanpa|bukan|belum|berhenti|not|no|without|don't|never)\s+(lagi\s+|perlu\s+|usah\s+|sedang\s+|mau\s+)?[\w-]+/gi, '$1');
+}
+
 function firstMatch_(list, text) {
+  text = stripNegation_(text);
   for (let i = 0; i < list.length; i++) { list[i][1].lastIndex = 0; if (list[i][1].test(text)) return list[i][0]; }
   return null;
 }
