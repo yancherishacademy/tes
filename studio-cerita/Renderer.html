@@ -622,6 +622,7 @@
       if (!this.segs || !this.segs.length) return;
       this.ensureAudio();
       if (this.t >= this.total - 0.05) this.t = 0;
+      this.warmSpeech();
       this.playing = true; this.segIdx = -1; this.last = performance.now();
       if (this.musicOn && this.music) this.music.start();
       cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(this._frame);
@@ -636,11 +637,47 @@
     seekScene(i) { this.seek((this.sceneStart[i] || 0) + 0.01); }
     stopSound() {
       this.sources.forEach(s => { try { s.stop(); } catch (e) { } }); this.sources = [];
-      if (global.speechSynthesis) speechSynthesis.cancel();
+      this.speech = null;
+      if (global.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
+    }
+    /** Harus dipanggil di dalam klik pengguna: membuka izin suara perangkat & memuat daftar suara. */
+    warmSpeech() {
+      const ss = global.speechSynthesis;
+      if (!ss || !this.tts || this.recording) return;
+      try {
+        ss.resume(); ss.getVoices();
+        if (!this._warm) { this._warm = true; const w = new SpeechSynthesisUtterance(' '); w.volume = 0; ss.speak(w); }
+      } catch (e) { }
+    }
+    /** Perpanjang baris ke-i (dan geser baris sesudahnya) agar suara tidak terpotong. */
+    extendSeg(i, d) {
+      if (d <= 0) return;
+      const seg = this.segs[i];
+      seg.end += d; seg.dur += d;
+      for (let j = i + 1; j < this.segs.length; j++) { this.segs[j].start += d; this.segs[j].end += d; }
+      for (let k = 0; k < this.sceneStart.length; k++) {
+        if (k > seg.scene) this.sceneStart[k] += d;
+        if (k >= seg.scene) this.sceneEnd[k] += d;
+      }
+      this.total += d;
+    }
+    /** Selama suara masih berbicara, baris ini belum boleh selesai. */
+    holdForSpeech(dt) {
+      const i = this.segIdx, seg = this.segs[i], sp = this.speech;
+      if (!seg || !sp || sp.seg !== seg) return;
+      if (sp.ended) {
+        if (!sp.tail) { sp.tail = true; this.extendSeg(i, this.t + 0.35 - seg.end); } // jeda kecil sesudah kalimat
+        return;
+      }
+      if (this.t + dt < seg.end - 0.02) return;
+      const waited = (performance.now() - sp.at) / 1000;
+      const giveUp = (!sp.started && waited > 5) || waited > sp.limit;
+      if (!giveUp) this.extendSeg(i, this.t + dt + 0.02 - seg.end);
     }
     frame(now) {
       const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
       if (this.playing) {
+        this.holdForSpeech(dt);
         this.t += dt;
         if (this.t >= this.total) {
           if (this.opts.loop) { this.t = 0; this.segIdx = -1; }
@@ -677,9 +714,23 @@
       u.lang = this.meta.lang || 'id-ID';
       const ch = speaker && this.chars[speaker];
       u.pitch = ch ? clamp(ch.pitch || 1, 0.1, 2) : 0.95; u.rate = ch ? 1.02 : 0.97;
-      const v = speechSynthesis.getVoices().find(x => x.lang && x.lang.replace('_', '-').toLowerCase().indexOf(u.lang.slice(0, 2).toLowerCase()) === 0);
+      // utamakan suara bahasa yang sama yang terpasang di perangkat (lebih cepat mulai daripada suara online)
+      const lang = u.lang.slice(0, 2).toLowerCase();
+      const voices = speechSynthesis.getVoices().filter(x => x.lang && x.lang.replace('_', '-').toLowerCase().indexOf(lang) === 0);
+      const v = voices.find(x => x.localService) || voices[0];
       if (v) u.voice = v;
-      speechSynthesis.speak(u);
+      const seg = this.segs[this.segIdx];
+      const state = { seg, u, at: performance.now(), started: false, ended: false, limit: (seg ? seg.dur : 5) * 2 + 8 };
+      u.onstart = () => { state.started = true; };
+      u.onend = u.onerror = () => { state.ended = true; };
+      this.speech = state;
+      const ss = speechSynthesis;
+      ss.resume();
+      if (ss.speaking || ss.pending) {
+        // Chrome menelan kalimat yang diucapkan tepat sesudah cancel(); beri jeda sebentar.
+        ss.cancel();
+        setTimeout(() => { if (this.speech === state && this.playing) ss.speak(u); }, 90);
+      } else ss.speak(u);
     }
 
     /** Rekam animasi utuh menjadi video (canvas + suara karakter + musik). */
