@@ -23,7 +23,8 @@ const SHEETS = {
   Series:   ['id', 'title', 'description', 'owner', 'createdAt', 'updatedAt'],
   Episodes: ['id', 'seriesId', 'number', 'title', 'narration', 'scenes', 'owner', 'createdAt', 'updatedAt'],
   Voices:   ['id', 'seriesId', 'owner', 'character', 'fileId', 'mimeType', 'fileName', 'createdAt', 'cloneId', 'consent'],
-  Photos:   ['id', 'seriesId', 'owner', 'kind', 'name', 'fileId', 'mimeType', 'fileName', 'createdAt']
+  Photos:   ['id', 'seriesId', 'owner', 'kind', 'name', 'fileId', 'mimeType', 'fileName', 'createdAt'],
+  Views:    ['episodeId', 'username', 'firstAt']
 };
 
 /* ============================== WEB APP ============================== */
@@ -215,12 +216,13 @@ function listMySeries(token) {
 function seriesWithEpisodes_(owner) {
   const names = displayNames_();
   const episodes = rows_('Episodes');
+  const views = viewCounts_();
   return rows_('Series')
     .filter(function (s) { return !owner || s.owner === owner; })
     .map(function (s) {
       const eps = episodes.filter(function (e) { return e.seriesId === s.id; })
         .sort(function (a, b) { return Number(a.number) - Number(b.number); })
-        .map(function (e) { return { id: e.id, number: Number(e.number), title: e.title, updatedAt: e.updatedAt }; });
+        .map(function (e) { return { id: e.id, number: Number(e.number), title: e.title, updatedAt: e.updatedAt, views: views[e.id] || 0 }; });
       return {
         id: s.id, title: s.title, description: s.description,
         owner: s.owner, animator: names[s.owner] || s.owner,
@@ -256,6 +258,8 @@ function deleteSeries(token, seriesId) {
     rows_('Voices').filter(function (v) { return v.seriesId === seriesId; }).forEach(function (v) { trashFile_(v.fileId); deleteClone_(v.cloneId); });
     rows_('Photos').filter(function (v) { return v.seriesId === seriesId; }).forEach(function (v) { trashFile_(v.fileId); });
     deleteRows_('Photos', function (v) { return v.seriesId === seriesId; });
+    const epIds = rows_('Episodes').filter(function (e) { return e.seriesId === seriesId; }).map(function (e) { return e.id; });
+    deleteRows_('Views', function (v) { return epIds.indexOf(v.episodeId) >= 0; });
     deleteRows_('Episodes', function (e) { return e.seriesId === seriesId; });
     deleteRows_('Voices', function (v) { return v.seriesId === seriesId; });
     deleteRows_('Series', function (s) { return s.id === seriesId; });
@@ -321,7 +325,7 @@ function getEpisode(token, episodeId) {
     id: e.id, seriesId: e.seriesId, number: Number(e.number), title: e.title,
     narration: e.narration, story: JSON.parse(unpackScenes_(e.scenes) || '{"characters":[],"scenes":[]}'),
     seriesTitle: s.title || '', animator: names[e.owner] || e.owner, isOwner: e.owner === viewer,
-    episodes: siblings, voices: voicesOf_(e.seriesId), photos: photosOf_(e.seriesId)
+    episodes: siblings, voices: voicesOf_(e.seriesId), photos: photosOf_(e.seriesId), views: viewCounts_()[e.id] || 0
   };
 }
 
@@ -332,7 +336,31 @@ function deleteEpisode(token, episodeId) {
     if (!e) throw new Error('Episode tidak ditemukan.');
     trashScenes_(e.scenes);
     deleteRows_('Episodes', function (x) { return x.id === episodeId; });
+    deleteRows_('Views', function (v) { return v.episodeId === episodeId; });
     return true;
+  });
+}
+
+/* ---------- jumlah penonton: tiap akun dihitung sekali per episode ---------- */
+
+function viewCounts_() {
+  const counts = {};
+  rows_('Views').forEach(function (v) { counts[v.episodeId] = (counts[v.episodeId] || 0) + 1; });
+  return counts;
+}
+
+/** Dipanggil saat episode mulai diputar. Mengembalikan jumlah penonton terbaru. */
+function recordView(token, episodeId) {
+  const username = auth_(token);
+  episodeId = clean_(episodeId, 60);
+  return withLock_(function () {
+    const views = rows_('Views').filter(function (v) { return v.episodeId === episodeId; });
+    if (!views.some(function (v) { return v.username === username; })) {
+      if (!rows_('Episodes').some(function (e) { return e.id === episodeId; })) throw new Error('Episode tidak ditemukan.');
+      insert_('Views', { episodeId: episodeId, username: username, firstAt: now_() });
+      return views.length + 1;
+    }
+    return views.length;
   });
 }
 

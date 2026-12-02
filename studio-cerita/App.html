@@ -92,14 +92,24 @@ $('#btn-logout').addEventListener('click', () => { api('logout', S.token).catch(
 $$('[data-go]').forEach(b => b.addEventListener('click', () => b.dataset.go === 'gallery' ? openGallery() : openStudio()));
 
 /* ----------------------------- galeri ----------------------------- */
+function fmtViews(n) { n = Number(n || 0); return n ? n.toLocaleString('id-ID') + ' orang sudah menonton' : 'Belum ada yang menonton'; }
+/** Hitung penonton sekali saat episode pertama kali diputar di halaman ini. */
+function markViewed() {
+  const ep = S.episode;
+  if (!ep || S.viewed) return;
+  S.viewed = true;
+  api('recordView', S.token, ep.id).then(n => { if (S.episode === ep) { ep.views = n; $('#player-views').textContent = '👁 ' + fmtViews(n); } }).catch(() => { S.viewed = false; });
+}
+
 function seriesCard(s, mine) {
   const card = document.createElement('article'); card.className = 'card series-card';
   card.innerHTML = `<canvas class="thumb" width="480" height="270"></canvas>
     <div class="body">
       <h3>${esc(s.title)}</h3>
       <div class="muted">Animator: <b>${esc(s.animator)}</b> · ${s.episodes.length} episode</div>
+      <div class="views">👁 ${fmtViews(s.episodes.reduce((a, ep) => a + (ep.views || 0), 0))}</div>
       ${s.description ? `<p class="muted">${esc(s.description)}</p>` : ''}
-      <div class="chips">${s.episodes.map(ep => `<button class="chip" data-ep="${esc(ep.id)}">Ep ${ep.number}: ${esc(ep.title)}</button>`).join('')}</div>
+      <div class="chips">${s.episodes.map(ep => `<button class="chip" data-ep="${esc(ep.id)}" title="${fmtViews(ep.views || 0)}">Ep ${ep.number}: ${esc(ep.title)} · 👁 ${Number(ep.views || 0).toLocaleString('id-ID')}</button>`).join('')}</div>
       ${mine ? '<div class="row" style="margin-top:auto;padding-top:.6rem"><button class="btn sm" data-manage>Kelola</button></div>' : ''}
     </div>`;
   drawCover($('canvas', card), s.id, s.title);
@@ -405,7 +415,10 @@ let playerControls;
 async function openPlayer(episodeId, from) {
   S.from = from || S.from;
   $('#btn-player-back').textContent = S.from === 'series' ? '← Kelola Animasi' : '← Galeri';
-  if (!playerAnim) { playerAnim = new Animator($('#player-canvas')); playerControls = mountControls($('#player-controls'), playerAnim); }
+  if (!playerAnim) {
+    playerAnim = new Animator($('#player-canvas')); playerControls = mountControls($('#player-controls'), playerAnim);
+    $('#player-controls [data-c=play]').addEventListener('click', () => { if (playerAnim.playing) markViewed(); });
+  }
   const ep = await quiet(run('Menyiapkan tayangan…', async () => {
     const ep = await api('getEpisode', S.token, episodeId);
     ep.photoData = await photosFor(ep.photos);
@@ -416,6 +429,8 @@ async function openPlayer(episodeId, from) {
   $('#player-series').textContent = ep.seriesTitle + ' · Episode ' + ep.number;
   $('#player-title').textContent = ep.title;
   $('#player-animator').textContent = ep.animator;
+  $('#player-views').textContent = '👁 ' + fmtViews(ep.views);
+  S.viewed = false;
   $('#download-status').textContent = '';
   const idx = ep.episodes.findIndex(x => x.id === ep.id);
   playerAnim.load(ep.story, { title: ep.title, seriesTitle: ep.seriesTitle, episodeLabel: 'Episode ' + ep.number, animator: ep.animator, hasNext: idx < ep.episodes.length - 1 });
