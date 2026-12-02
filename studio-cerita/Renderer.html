@@ -744,9 +744,14 @@
     }
 
     /** Rekam animasi utuh menjadi video (canvas + suara karakter + musik). */
-    record(onProgress) {
+    /** opts.text: true = judul, balon kata & narasi ikut tergambar di video. */
+    record(onProgress, opts) {
+      opts = opts || {};
+      const prevText = this.showText;
+      const restoreText = () => { if (this.showText !== prevText) this.setShowText(prevText); };
       return new Promise((resolve, reject) => {
         this.ensureAudio();
+        if (opts.text != null && opts.text !== this.showText) { this.showText = !!opts.text; this.buildTimeline(); }
         const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
         const mime = global.MediaRecorder && types.find(t => MediaRecorder.isTypeSupported(t));
         if (!mime || !this.c.captureStream) return reject(new Error('Browser ini belum mendukung perekaman video. Coba Chrome atau Edge versi terbaru di komputer.'));
@@ -755,7 +760,7 @@
         const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1500000 });
         const chunks = [];
         rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-        rec.onstop = () => { this.recording = false; if (this._cancelled) { this._cancelled = false; this.onEnd = prevEnd; this.onTick = prevTick; return reject(new Error('Perekaman dibatalkan.')); } this.onEnd = prevEnd; this.onTick = prevTick; resolve({ blob: new Blob(chunks, { type: mime.split(';')[0] }), ext: mime.indexOf('mp4') >= 0 ? 'mp4' : 'webm' }); };
+        rec.onstop = () => { this.recording = false; restoreText(); if (this._cancelled) { this._cancelled = false; this.onEnd = prevEnd; this.onTick = prevTick; return reject(new Error('Perekaman dibatalkan.')); } this.onEnd = prevEnd; this.onTick = prevTick; resolve({ blob: new Blob(chunks, { type: mime.split(';')[0] }), ext: mime.indexOf('mp4') >= 0 ? 'mp4' : 'webm' }); };
         const prevEnd = this.onEnd, prevTick = this.onTick;
         this.onEnd = () => setTimeout(() => rec.state !== 'inactive' && rec.stop(), 400);
         this.onTick = (t, total, playing) => { if (prevTick) prevTick(t, total, playing); if (onProgress) onProgress(t / total); };

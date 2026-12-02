@@ -88,7 +88,7 @@
             <hr>
             <h2>Suara Pembaca</h2>
             <p class="muted">Unggah rekaman suara yang jernih (30 detik–2 menit, satu orang berbicara). Gaya suaranya <b>ditiru</b>, lalu dipakai untuk <b>membacakan</b> narasi dan dialog sesuai teks cerita. Beri nama <b>Narator</b> untuk pembaca narasi, atau nama tokoh untuk dialog tokoh itu. Tokoh tanpa suara sendiri ikut dibacakan oleh Narator.</p>
-            <p class="muted hidden" id="clone-off">⚠ Peniruan suara belum aktif: admin perlu mengisi <code>ELEVENLABS_API_KEY</code> di Properti skrip. Sementara itu cerita dibacakan suara bawaan perangkat.</p>
+            <p class="muted hidden" id="clone-off"></p>
             <form id="form-voice" class="stack">
               <label>Suara milik<input name="character" list="character-suggest" maxlength="60" required value="Narator" placeholder="Narator atau nama tokoh, mis. Yan"></label>
               <datalist id="character-suggest"></datalist>
@@ -182,6 +182,7 @@
           <div id="player-controls" class="controls"></div>
           <div class="row wrap">
             <button class="btn primary" id="btn-download">⬇ Unduh Video</button>
+            <label class="check"><input type="checkbox" id="dl-text" checked> Teks di video</label>
             <button class="btn" id="btn-download-json">⬇ Unduh Naskah</button>
             <span id="download-status" class="muted"></span>
           </div>

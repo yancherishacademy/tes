@@ -79,7 +79,14 @@ function enterApp(res) {
   $('#view-login').classList.add('hidden'); $('#app').classList.remove('hidden');
   if (loginAnim) loginAnim.pause();
   api('isAIEnabled').then(v => { S.ai = !!v; $('#ai-wrap').classList.toggle('hidden', !S.ai); }).catch(() => { });
-  api('isCloneEnabled').then(v => { S.clone = !!v; $('#clone-off').classList.toggle('hidden', S.clone); }).catch(() => { });
+  api('voiceFeatures').then(f => {
+    S.clone = !!f.clone; S.gemini = !!f.gemini;
+    const note = $('#clone-off');
+    note.innerHTML = S.clone ? '' : S.gemini
+      ? '✓ Suara AI Google aktif: narator & tiap tokoh dibacakan otomatis dan ikut terekam di video. Untuk <b>meniru</b> suara rekamanmu, admin perlu mengisi <code>ELEVENLABS_API_KEY</code>.'
+      : '⚠ Belum ada layanan suara: cerita dibacakan suara perangkat yang <b>tidak ikut terekam</b> di video. Admin dapat mengisi <code>GEMINI_API_KEY</code> (gratis) atau <code>ELEVENLABS_API_KEY</code> (meniru suara) di Properti skrip.';
+    note.classList.toggle('hidden', S.clone);
+  }).catch(() => { });
   openGallery();
 }
 function endSession() {
@@ -231,11 +238,22 @@ async function voiceData(id) {
 }
 
 /** Bacakan semua baris episode dengan suara tiruan (dikerjakan bertahap di server). */
+function canMakeVoices(ep) { return S.gemini || (S.clone && ((ep && ep.voices) || (S.series && S.series.voices) || []).some(v => v.cloned)); }
+const wait = ms => new Promise(r => setTimeout(r, ms));
+/** Buat suara narator & tokoh (dikerjakan bertahap di server; menunggu bila batas gratis per menit tercapai). */
 async function makeVoices(episodeId) {
-  busy('Menyiapkan suara tiruan…');
+  busy('Menyiapkan suara…');
   try {
-    let r;
-    do { r = await api('generateEpisodeAudio', S.token, episodeId); busy(`Membacakan cerita dengan suara tiruan… ${r.finished}/${r.total} baris`); } while (!r.done);
+    let r, pauses = 0;
+    for (;;) {
+      r = await api('generateEpisodeAudio', S.token, episodeId);
+      if (r.done) break;
+      if (r.rateLimited) {
+        if (++pauses > 8) { toast('Batas gratis suara AI hari ini tercapai. ' + r.finished + '/' + r.total + ' baris sudah bersuara; lanjutkan besok.'); break; }
+        for (let s = 60; s > 0; s--) { busy(`Batas gratis per menit tercapai (${r.finished}/${r.total} baris selesai). Melanjutkan dalam ${s} detik…`); await wait(1000); }
+      }
+      busy(`Membacakan cerita… ${r.finished}/${r.total} baris`);
+    }
     return r;
   } catch (e) { toast(e.message); return null; }
   finally { busy(false); }
@@ -245,7 +263,7 @@ async function loadLineAudio(anim, story) {
   const ids = [];
   (story.scenes || []).forEach(sc => { if (sc.narrationAudio) ids.push(sc.narrationAudio); (sc.dialogues || []).forEach(d => d.audio && ids.push(d.audio)); });
   const need = [...new Set(ids)].filter(id => !S.audioCache[id]);
-  for (let i = 0; i < need.length; i += 8) Object.assign(S.audioCache, await quiet(api('getAudioBatch', S.token, need.slice(i, i + 8))) || {});
+  for (let i = 0; i < need.length; i += 4) Object.assign(S.audioCache, await quiet(api('getAudioBatch', S.token, need.slice(i, i + 4))) || {});
   const map = {}; ids.forEach(id => { if (S.audioCache[id]) map[id] = S.audioCache[id]; });
   await anim.setLineAudio(map);
 }
@@ -403,7 +421,7 @@ $('#form-episode').addEventListener('submit', async e => {
   })));
   if (!res) return;
   const voices = await quiet(api('listVoices', S.token, S.series.id)) || S.series.voices || [];
-  if (S.clone && voices.some(v => v.cloned)) await makeVoices(res.id);
+  if (S.gemini || (S.clone && voices.some(v => v.cloned))) await makeVoices(res.id);
   toast('Episode tayang di Galeri. Terima kasih sudah berbagi ceritamu.');
   const mine = await quiet(api('listMySeries', S.token));
   const s = mine && mine.find(x => x.id === S.series.id); if (s) { s.voices = S.series.voices; s.photos = S.series.photos; S.series = s; }
@@ -447,8 +465,8 @@ async function openPlayer(episodeId, from) {
     const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = 'Ubah episode';
     b.onclick = async () => { if (!S.series || S.series.id !== ep.seriesId) await openSeries(ep.seriesId); openEditor(ep.id); };
     own.appendChild(b);
-    if (S.clone && (ep.voices || []).some(v => v.cloned)) {
-      const v = document.createElement('button'); v.className = 'btn sm'; v.textContent = '🎙 Bacakan dengan suara tiruan';
+    if (canMakeVoices(ep)) {
+      const v = document.createElement('button'); v.className = 'btn sm'; v.textContent = '🎙 Buat suara narator & tokoh';
       v.onclick = async () => { if (await makeVoices(ep.id)) openPlayer(ep.id); };
       own.appendChild(v);
     }
@@ -466,13 +484,19 @@ $('#btn-download').addEventListener('click', async () => {
   const ep = S.episode, status = $('#download-status'), btn = $('#btn-download');
   if (!ep) return;
   if (playerAnim.recording) { playerAnim.cancelRecording(); return; }
-  const missing = playerAnim.missingAudio();
-  if (!confirm('Video direkam sambil diputar (± ' + fmt(playerAnim.total) + '). Biarkan tab ini tetap terbuka.' +
-    (missing ? '\n\n' + missing + ' baris belum punya suara tiruan, jadi baris itu akan tanpa suara di video. Unggah suara "Narator" lalu simpan ulang episode agar semua baris terbaca.' : '\n\nSemua baris dibacakan dengan suara tiruan dan ikut terekam.') +
+  let missing = playerAnim.missingAudio();
+  // Suara perangkat tidak bisa direkam, jadi buat dulu suara yang bisa ikut ke video.
+  if (missing && ep.isOwner && canMakeVoices(ep) && confirm(missing + ' baris belum punya suara yang bisa ikut terekam.\n\nBuat suara narator & tokoh sekarang?')) {
+    if (await makeVoices(ep.id)) { await openPlayer(ep.id); missing = playerAnim.missingAudio(); }
+  }
+  const withText = $('#dl-text').checked;
+  if (!confirm('Video direkam sambil diputar (± ' + fmt(playerAnim.total) + '). Biarkan tab ini tetap terbuka.\n\nIkut terekam: gambar' + (withText ? ', teks' : '') + (playerAnim.musicOn ? ', musik' : '') +
+    (playerAnim.segs.filter(x => (x.type === 'narration' && x.text) || x.type === 'dialogue').length > missing ? ', suara narator & tokoh' : '') + '.' +
+    (missing ? '\n\n⚠ ' + missing + ' baris belum bersuara di video.' + (ep.isOwner ? (canMakeVoices(ep) ? ' Tekan "Buat suara narator & tokoh" dulu.' : ' Minta admin mengisi GEMINI_API_KEY (gratis) di Properti skrip.') : '') : '') +
     '\n\nLanjutkan?')) return;
   btn.textContent = '■ Batalkan'; playerControls.setDisabled(true);
   try {
-    const { blob, ext } = await playerAnim.record(p => { status.textContent = 'Merekam… ' + Math.round(p * 100) + '%'; });
+    const { blob, ext } = await playerAnim.record(p => { status.textContent = 'Merekam… ' + Math.round(p * 100) + '%'; }, { text: withText });
     if (blob.size < 1000) throw new Error('Perekaman dibatalkan.');
     const name = slug(ep.seriesTitle + '-ep' + ep.number + '-' + ep.title) + '.' + ext;
     download(blob, name);

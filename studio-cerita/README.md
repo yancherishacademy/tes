@@ -26,6 +26,16 @@ Tulis cerita, lalu lihat cerita itu bergerak. Pengguna masuk dengan username & k
    - Yang memiliki akses: **Siapa saja** (atau hanya anggota domain sekolah)
 5. Buka URL aplikasi web, lalu **Daftar** akun pertama.
 
+### Suara narator & tokoh yang ikut di video — gratis (Suara AI Google / Gemini)
+1. Buka <https://aistudio.google.com/apikey> (pakai akun Google pribadi bila akun sekolah dibatasi) → **Create API key**.
+2. Apps Script → **Setelan proyek → Properti skrip** → tambahkan `GEMINI_API_KEY` = kunci tadi. Opsional: `GEMINI_TTS_MODEL` (bawaan `gemini-2.5-flash-preview-tts`).
+3. Jalankan fungsi `setup` sekali (izinkan akses layanan eksternal), lalu deploy versi baru.
+4. Setiap **Simpan & Tayangkan**, narator dan tiap tokoh dibacakan dengan suara AI yang berbeda; nadanya mengikuti ekspresi (gembira, sedih, marah, menyindir…). Episode lama: buka lalu tekan **🎙 Buat suara narator & tokoh**.
+
+Paket gratis punya batas per menit & per hari. Bila batas per menit tercapai, aplikasi menunggu lalu melanjutkan sendiri; bila batas harian tercapai, baris yang sudah jadi tersimpan dan sisanya bisa dilanjutkan besok. Baris yang sama tidak pernah dibuat ulang. Catatan: data di paket gratis dapat dipakai Google untuk meningkatkan layanannya.
+
+Saat **⬇ Unduh Video**, centang **Teks di video** bila judul, balon kata & narasi ingin ikut tergambar. Musik ikut terekam bila kotak **Musik** dicentang.
+
 ### Aktifkan peniruan suara (ElevenLabs)
 1. Buat akun di <https://elevenlabs.io>. Peniruan suara (*Instant Voice Cloning*) butuh paket berbayar; paket termurah sudah cukup.
 2. Buka **Profile → API Keys**, buat kunci baru (beri izin *Text to Speech* dan *Voices*).

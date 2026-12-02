@@ -522,39 +522,115 @@ function synthLine_(cloneId, text) {
  * Buat suara tiruan untuk semua baris episode. Dipanggil berulang dari browser sampai done=true
  * (tiap panggilan berhenti sebelum batas waktu Apps Script).
  */
+/* ---------- suara AI Google (Gemini) — gratis dengan batas harian ----------
+ * Dipakai bila GEMINI_API_KEY ada. Narator & tiap tokoh mendapat suara berbeda, nada mengikuti ekspresi.
+ * Hasilnya file audio nyata, sehingga ikut terekam di video unduhan. */
+
+const GEMINI_NARRATOR_VOICE = 'Charon';
+const GEMINI_CHAR_VOICES = ['Puck', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Zephyr', 'Umbriel'];
+const STYLE_BY_EMOTION = {
+  happy: 'cheerfully', sad: 'sadly, softly', angry: 'angrily', scared: 'fearfully, trembling', surprised: 'in a surprised voice',
+  smug: 'smugly, with a mocking tone', love: 'tenderly', neutral: 'naturally, expressively'
+};
+
+function geminiKey_() { return PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY'); }
+function ttsModel_() { return PropertiesService.getScriptProperties().getProperty('GEMINI_TTS_MODEL') || 'gemini-2.5-flash-preview-tts'; }
+
+/** Fitur suara yang aktif: peniruan suara (ElevenLabs) dan/atau suara AI Google (Gemini). */
+function voiceFeatures() { return { clone: !!xiKey_(), gemini: !!geminiKey_() }; }
+
+function pcmToWav_(pcm, rate) {
+  const len = pcm.length, h = [];
+  const str = function (t) { for (let i = 0; i < t.length; i++) h.push(t.charCodeAt(i)); };
+  const u32 = function (n) { h.push(n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >> 24) & 255); };
+  const u16 = function (n) { h.push(n & 255, (n >> 8) & 255); };
+  str('RIFF'); u32(36 + len); str('WAVE'); str('fmt '); u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16); str('data'); u32(len);
+  return h.map(function (x) { return x > 127 ? x - 256 : x; }).concat(pcm);
+}
+
+function RateLimit_(msg) { this.message = msg; this.rateLimited = true; }
+
+function synthGemini_(voice, style, text) {
+  const model = ttsModel_();
+  const name = 'suara-g-' + md5_(voice + '|' + model + '|' + style + '|' + text) + '.wav';
+  const folder = folder_();
+  const found = folder.getFilesByName(name);
+  if (found.hasNext()) return found.next().getId();
+  const prompt = 'Read the following Indonesian line aloud ' + style + ', as in a children\'s animated story. Speak only the line:\n' + text;
+  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': geminiKey_() },
+    payload: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } }
+    })
+  });
+  const code = res.getResponseCode();
+  if (code === 429) throw new RateLimit_('Batas gratis suara AI tercapai.');
+  if (code !== 200) throw new Error('Suara AI Google menolak permintaan (' + code + '): ' + res.getContentText().slice(0, 200));
+  const part = (((JSON.parse(res.getContentText()).candidates || [])[0] || {}).content || { parts: [] }).parts
+    .filter(function (x) { return x.inlineData && x.inlineData.data; })[0];
+  if (!part) throw new Error('Suara AI Google tidak mengembalikan audio untuk: "' + text.slice(0, 40) + '…"');
+  const rate = Number((String(part.inlineData.mimeType).match(/rate=(\d+)/) || [])[1] || 24000);
+  const wav = pcmToWav_(Utilities.base64Decode(part.inlineData.data), rate);
+  return folder.createFile(Utilities.newBlob(wav, 'audio/wav', name)).getId();
+}
+
+/**
+ * Buat suara untuk semua baris episode. Dipanggil berulang dari browser sampai done=true
+ * (tiap panggilan berhenti sebelum batas waktu Apps Script, atau saat batas gratis per menit tercapai).
+ * Urutan pilihan suara per baris: suara tiruan milik tokoh itu → suara AI Google → suara tiruan Narator.
+ */
 function generateEpisodeAudio(token, episodeId) {
   const owner = auth_(token);
-  if (!xiKey_()) throw new Error('Peniruan suara belum aktif. Admin perlu mengisi ELEVENLABS_API_KEY di Properti skrip.');
+  const xi = !!xiKey_(), gem = !!geminiKey_();
+  if (!xi && !gem) throw new Error('Belum ada layanan suara. Isi GEMINI_API_KEY (gratis) atau ELEVENLABS_API_KEY di Properti skrip.');
   const started = Date.now();
   const e = rows_('Episodes').filter(function (x) { return x.id === episodeId && x.owner === owner; })[0];
   if (!e) throw new Error('Episode tidak ditemukan.');
   const story = JSON.parse(unpackScenes_(e.scenes));
   const clones = {};
-  rows_('Voices').filter(function (v) { return v.seriesId === e.seriesId && v.cloneId; })
+  if (xi) rows_('Voices').filter(function (v) { return v.seriesId === e.seriesId && v.cloneId; })
     .forEach(function (v) { clones[v.character.toLowerCase()] = v.cloneId; });
-  const narrator = clones['narator'] || clones['narrator'] || '';
-  const voiceFor = function (speaker) {
+  const narratorClone = clones['narator'] || clones['narrator'] || '';
+  const charIndex = {};
+  (story.characters || []).forEach(function (c, i) { charIndex[c.name] = i; });
+
+  /** → { key, make() } atau null bila tak ada layanan untuk baris ini */
+  const planFor = function (text, speaker, emotion) {
     const n = String(speaker || '').toLowerCase();
-    return clones[n] || clones[n.split(' ').pop()] || narrator;
+    const own = speaker ? (clones[n] || clones[n.split(' ').pop()]) : narratorClone;
+    if (own) return { key: md5_('x|' + own + '|' + xiModel_() + '|' + text), make: function () { return synthLine_(own, text); } };
+    if (gem) {
+      const voice = speaker ? GEMINI_CHAR_VOICES[(charIndex[speaker] || 0) % GEMINI_CHAR_VOICES.length] : GEMINI_NARRATOR_VOICE;
+      const style = speaker ? (STYLE_BY_EMOTION[emotion] || STYLE_BY_EMOTION.neutral) : 'in a warm, calm storyteller voice';
+      return { key: md5_('g|' + voice + '|' + ttsModel_() + '|' + style + '|' + text), make: function () { return synthGemini_(voice, style, text); } };
+    }
+    if (narratorClone) return { key: md5_('x|' + narratorClone + '|' + xiModel_() + '|' + text), make: function () { return synthLine_(narratorClone, text); } };
+    return null;
   };
 
-  // Kumpulkan baris: [objek, field audio, field kunci, teks, voice]
+  // Kumpulkan baris: [objek, field audio, field kunci, rencana]
   const lines = [];
   story.scenes.forEach(function (sc) {
-    if (sc.narration) lines.push([sc, 'narrationAudio', 'narrationKey', sc.narration, narrator]);
-    sc.dialogues.forEach(function (d) { lines.push([d, 'audio', 'audioKey', d.text, voiceFor(d.speaker)]); });
+    if (sc.narration) lines.push([sc, 'narrationAudio', 'narrationKey', planFor(sc.narration, null, null)]);
+    sc.dialogues.forEach(function (d) {
+      const own = (sc.characters || []).filter(function (c) { return c.name === d.speaker; })[0];
+      lines.push([d, 'audio', 'audioKey', planFor(d.text, d.speaker, d.emotion || (own && own.emotion))]);
+    });
   });
 
-  let done = 0, made = 0, timedOut = false;
+  let done = 0, made = 0, timedOut = false, rateLimited = false, changed = false;
   for (let i = 0; i < lines.length; i++) {
-    const L = lines[i], obj = L[0], key = L[4] ? md5_(L[4] + '|' + xiModel_() + '|' + L[3]) : '';
-    if (!key) { delete obj[L[1]]; delete obj[L[2]]; done++; continue; }
-    if (obj[L[2]] === key && obj[L[1]]) { done++; continue; }
+    const L = lines[i], obj = L[0], plan = L[3];
+    if (!plan) { if (obj[L[1]]) changed = true; delete obj[L[1]]; delete obj[L[2]]; done++; continue; }
+    if (obj[L[2]] === plan.key && obj[L[1]]) { done++; continue; }
     if (Date.now() - started > 240000) { timedOut = true; break; }
-    obj[L[1]] = synthLine_(L[4], L[3]); obj[L[2]] = key; done++; made++;
+    try { obj[L[1]] = plan.make(); }
+    catch (err) { if (err && err.rateLimited) { rateLimited = true; timedOut = true; break; } throw err; }
+    obj[L[2]] = plan.key; done++; made++;
   }
 
-  if (made || lines.some(function (L) { return !L[4]; })) {
+  if (made || changed) {
     withLock_(function () {
       const row = rows_('Episodes').filter(function (x) { return x.id === episodeId; })[0];
       if (!row) return;
@@ -563,7 +639,7 @@ function generateEpisodeAudio(token, episodeId) {
       update_('Episodes', row._row, row);
     });
   }
-  return { done: !timedOut, finished: done, total: lines.length, voiced: lines.filter(function (L) { return L[4]; }).length };
+  return { done: !timedOut, rateLimited: rateLimited, finished: done, total: lines.length };
 }
 
 /** Ambil audio baris (mp3) untuk diputar & direkam. Hanya file milik aplikasi ini. */
