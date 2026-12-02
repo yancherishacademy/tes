@@ -167,6 +167,17 @@ function login(username, password) {
   return { token: token, user: { username: user.username, displayName: user.displayName } };
 }
 
+/** Penghitung pengunjung beranda. isNew=true menambah 1 (sekali per kunjungan/tab). */
+function countVisit(isNew) {
+  const props = PropertiesService.getScriptProperties();
+  if (!isNew) return Number(props.getProperty('VISITS') || 0);
+  return withLock_(function () {
+    const n = Number(props.getProperty('VISITS') || 0) + 1;
+    props.setProperty('VISITS', String(n));
+    return n;
+  });
+}
+
 function logout(token) {
   if (token) CacheService.getScriptCache().remove('s_' + token);
   return true;

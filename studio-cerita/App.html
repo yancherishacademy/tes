@@ -473,8 +473,26 @@ $('#btn-download').addEventListener('click', async () => {
 });
 
 /* ----------------------------- mulai ----------------------------- */
+/** "Kamu adalah pengunjung ke-…": dihitung sekali per kunjungan (tab), angka naik perlahan. */
+function showVisitor() {
+  let isNew = true;
+  try { isNew = !sessionStorage.getItem('sc_visit'); sessionStorage.setItem('sc_visit', '1'); } catch (e) { }
+  api('countVisit', isNew).then(n => {
+    if (!n) return;
+    const el = $('#visitor-count'), fmtN = x => Number(x).toLocaleString('id-ID');
+    $('#visitor').classList.remove('hidden');
+    const start = performance.now(), from = Math.max(0, n - 40);
+    (function step(now) {
+      const k = Math.min(1, (now - start) / 900);
+      el.textContent = fmtN(Math.round(from + (n - from) * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) requestAnimationFrame(step);
+    })(start);
+  }).catch(() => { });
+}
+
 (async function init() {
-  startLoginDemo();
+  try { startLoginDemo(); } catch (e) { console.error('Animasi beranda gagal', e); }
+  showVisitor();
   if (window.speechSynthesis) speechSynthesis.getVoices();
   if (!S.token) return;
   try { const user = await api('me', S.token); enterApp({ token: S.token, user }); }

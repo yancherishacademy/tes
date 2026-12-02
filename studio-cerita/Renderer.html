@@ -620,11 +620,11 @@
 
     play() {
       if (!this.segs || !this.segs.length) return;
-      this.ensureAudio();
+      if (!this.opts.silent) { try { this.ensureAudio(); } catch (e) { console.warn('Audio tidak tersedia', e); } }
       if (this.t >= this.total - 0.05) this.t = 0;
-      this.warmSpeech();
+      if (!this.opts.silent) this.warmSpeech();
       this.playing = true; this.segIdx = -1; this.last = performance.now();
-      if (this.musicOn && this.music) this.music.start();
+      if (this.musicOn && this.music && !this.opts.silent) this.music.start();
       cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(this._frame);
       this.emit();
     }
@@ -676,6 +676,7 @@
     }
     frame(now) {
       const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
+      if (!this.playing) return;
       if (this.playing) {
         this.holdForSpeech(dt);
         this.t += dt;
@@ -686,7 +687,8 @@
         const i = this.segAt(this.t);
         if (i !== this.segIdx) { this.segIdx = i; this.onSegment(this.segs[i]); }
       }
-      this.draw(); this.emit();
+      try { this.draw(); } catch (e) { if (!this._drawErr) { this._drawErr = true; console.error('Gagal menggambar', e); } }
+      this.emit();
       if (this.playing) this.raf = requestAnimationFrame(this._frame);
     }
     emit() { if (this.onTick) this.onTick(this.t, this.total, this.playing); }
@@ -767,7 +769,7 @@
       this.drawCast(scene, seg, st, into);
       if (scene.setting !== 'room') drawWeather(ctx, scene.weather, this.t);
       // fade antar adegan
-      const fade = Math.min(1, st / 0.45, (this.sceneEnd[seg.scene] - this.t) / 0.35);
+      const fade = Math.min(1, seg.scene === 0 ? 1 : st / 0.45, seg.scene === this.story.scenes.length - 1 && this.opts.loop ? 1 : (this.sceneEnd[seg.scene] - this.t) / 0.35);
       if (fade < 1) { ctx.fillStyle = `rgba(22,18,32,${1 - fade})`; ctx.fillRect(0, 0, W, H); }
       if (this.showText && this.meta.title) {
         ctx.save(); ctx.font = '700 14px Nunito, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = 4;
