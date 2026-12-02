@@ -637,6 +637,7 @@ const TIME_KW = [
 const WEATHER_KW = [['rain', /(hujan|gerimis|badai|rain|storm)/i], ['snow', /(salju|snow)/i]];
 const EMOTION_KW = [
   ['love',      /(sayang|cinta|memeluk|berpelukan|rindu|love|hug)/i],
+  ['smug',      /(menyindir|sindir|angkuh|sombong|mengejek|ejek|sinis|meremehkan|songong|congkak|smug|mock|sneer)/i],
   ['happy',     /(senang|gembira|bahagia|tertawa|tersenyum|ceria|riang|syukur|happy|laugh|smile|joy|glad)/i],
   ['sad',       /(sedih|menangis|kecewa|murung|pilu|terisak|sad|cry|tears|upset)/i],
   ['angry',     /(marah|kesal|geram|murka|jengkel|angry|mad|furious)/i],
@@ -644,6 +645,7 @@ const EMOTION_KW = [
   ['surprised', /(terkejut|kaget|heran|takjub|terpana|tercengang|surprised|shocked|amazed)/i]
 ];
 const ACTION_KW = [
+  ['hips',  /(kacak pinggang|tangan di pinggang|tangan\s+(?:\w+\s+){0,2}di pinggang|hands on hips)/i],
   ['sleep', /(tidur|terlelap|mengantuk|sleep|nap|asleep)/i],
   ['dance', /(menari|berdansa|joget|bernyanyi|dance|sing)/i],
   ['jump',  /(melompat|lompat|meloncat|jump|hop)/i],
@@ -654,7 +656,7 @@ const ACTION_KW = [
 ];
 const SPEECH_VERBS = 'kata|ujar|ucap|seru|teriak|bisik|tanya|jawab|sahut|balas|pinta|gumam|said|asked|shouted|replied|whispered|cried';
 const SPEECH_VERBS_BEFORE = 'berkata|bertanya|menjawab|berteriak|berbisik|berseru|menyahut|membalas|bilang|bergumam|said|asked|shouted|replied|whispered';
-const STOPWORDS = ('Aku Saya Kamu Engkau Dia Ia Mereka Kami Kita Anda Saat Ketika Lalu Kemudian Setelah Sebelum Sesudah Di Ke Dari Pada Dan Tetapi Tapi ' +
+const STOPWORDS = ('Scene Babak Gambar Gambarnya Teks Latar Narasi Kamera Wajah Mulut Suara Musik Aku Saya Kamu Engkau Dia Ia Mereka Kami Kita Anda Saat Ketika Lalu Kemudian Setelah Sebelum Sesudah Di Ke Dari Pada Dan Tetapi Tapi ' +
   'Namun Akhirnya Suatu Hari Pagi Siang Sore Malam Esok Besok Kemarin Ini Itu Sang Si Para Semua Tiba Tiba-tiba Ya Tidak Bukan Oh Wah Hai Halo Ayo Mari ' +
   'Apa Siapa Mengapa Kenapa Bagaimana Dimana Kapan Jangan Terima Kasih Selamat Tamat Bab Episode Adegan Dengan Untuk Karena Sejak Hingga Sampai Juga ' +
   'Maka Jadi Jika Kalau Bila Agar Supaya Sambil Sementara Lalu Pun Tak Sudah Belum Masih Sangat Sekali Hore Aduh Astaga Tuhan Allah Yesus Amin ' +
@@ -673,6 +675,11 @@ function buildStory_(narration, useAI) {
 function parseNarration_(text) {
   text = String(text || '').replace(/[“”„«»]/g, '"').replace(/[‘’]/g, "'").replace(/\r/g, '');
   const characters = detectCharacters_(text);
+  // Kenali dulu semua pembicara di naskah "(Nama, arahan): ..." agar tokoh sudah tampil sejak adegan pertama.
+  (text.match(/^[ \t]*\(([^)\n]{1,240})\)[ \t]*:/gm) || []).forEach(function (l) {
+    const sp = splitSpeaker_(l.replace(/^[ \t]*\(|\)[ \t]*:$/g, ''));
+    if (sp && STOPWORDS.indexOf(sp.name.split(' ')[0]) < 0 && !matchCharacter_(sp.name, characters) && characters.length < 8) characters.push(sp.name);
+  });
   const chunks = chunkText_(text);
   let prev = { setting: 'meadow', time: 'day', chars: [] };
   let lastSpeaker = null;
@@ -681,12 +688,32 @@ function parseNarration_(text) {
     const dialogues = [];
     let body = chunk;
 
-    // Format naskah: "Nama: kalimat"
-    body = body.replace(new RegExp('^\\s*(' + NAME_RX + '(?:\\s[A-Z][\\w\'-]*)?)\\s*:\\s*(.+)$', 'gm'), function (_, name, line) {
+    // Arahan adegan, mis. "(Teks percakapan berupa balon teks di atas kepala)"
+    const bubbles = /bal[oó]n\s*(teks|kata|percakapan|dialog)?|speech bubble|teks percakapan|teks dialog/i.test(chunk);
+    const addLine = function (name, dir, line) {
       const who = matchCharacter_(name, characters) || name.trim();
+      if (STOPWORDS.indexOf(who.split(' ')[0]) >= 0) return false;
       if (characters.indexOf(who) < 0 && characters.length < 8) characters.push(who);
-      dialogues.push({ speaker: who, text: line.replace(/^"|"$/g, '').trim() });
-      return '';
+      // arahan juga boleh di awal kalimat: "Kelinci: (angkuh) Eh ada si lamban."
+      line = String(line).replace(/^\s*\(([^)]*)\)\s*/, function (_, d) { dir += ' ' + d; return ''; });
+      const d = { speaker: who, text: line.replace(/^"|"$/g, '').trim() };
+      const emo = firstMatch_(EMOTION_KW, dir), act = firstMatch_(ACTION_KW, dir);
+      if (emo) d.emotion = emo;
+      if (act) d.action = act;
+      if (d.text) dialogues.push(d);
+      return true;
+    };
+    // Format naskah dengan arahan: "(Kura-kura, wajah gembira): Halo" atau "Kura-kura (sedih): Halo"
+    body = body.replace(/^[ \t]*\(([^)\n]{1,240})\)[ \t]*:[ \t]*(.+)$/gm, function (all, inside, line) {
+      const sp = splitSpeaker_(inside);
+      return sp && addLine(sp.name, sp.dir, line) ? '' : all;
+    });
+    body = body.replace(new RegExp('^[ \\t]*(' + NAME_RX + '(?:\\s[A-Z][\\w\'-]*)?)[ \\t]*\\(([^)\\n]{1,240})\\)[ \\t]*:[ \\t]*(.+)$', 'gm'), function (all, name, dir, line) {
+      return addLine(name, dir, line) ? '' : all;
+    });
+    // Format naskah: "Nama: kalimat"
+    body = body.replace(new RegExp('^\\s*(' + NAME_RX + '(?:\\s[A-Z][\\w\'-]*)?)\\s*:\\s*(.+)$', 'gm'), function (all, name, line) {
+      return addLine(name, '', line) ? '' : all;
     });
 
     // Kutipan: "..." kata Budi / Budi berkata, "..."
@@ -734,7 +761,14 @@ function parseNarration_(text) {
     });
 
     prev = { setting: setting, time: time, chars: present };
-    return { source: chunk, narration: narr, setting: setting, time: time, weather: weather, mood: mood, characters: chars, dialogues: dialogues };
+    // ekspresi awal tokoh mengikuti arahan pertamanya di adegan ini
+    chars.forEach(function (c) {
+      const first = dialogues.filter(function (d) { return d.speaker === c.name && (d.emotion || d.action); })[0];
+      if (first && first.emotion) c.emotion = first.emotion;
+      // tokoh yang diberi arahan: geraknya hanya dari arahan, bukan dari kata di kalimat
+      if (first) c.action = first.action || 'idle';
+    });
+    return { source: chunk, bubbles: bubbles, narration: narr, setting: setting, time: time, weather: weather, mood: mood, characters: chars, dialogues: dialogues };
   });
 
   // Pastikan pembicara yang muncul juga terdaftar sebagai karakter.
@@ -742,6 +776,15 @@ function parseNarration_(text) {
     if (d.speaker !== 'Narator' && characters.indexOf(d.speaker) < 0) characters.push(d.speaker);
   }); });
   return { characters: characters.map(function (n) { return { name: n }; }), scenes: scenes };
+}
+
+/** "(Kura-kura, wajah gembira, mulut bergerak)" → { name: 'Kura-kura', dir: 'wajah gembira, mulut bergerak' } */
+function splitSpeaker_(inside) {
+  const s = String(inside).trim();
+  const cap = s.charAt(0).toUpperCase() + s.slice(1);
+  const m = cap.match(new RegExp('^(' + NAME_RX + ')'));
+  if (!m) return null;
+  return { name: m[1].trim(), dir: cap.slice(m[1].length).replace(/^[\s,;:-]+/, '') };
 }
 
 function chunkText_(text) {
@@ -771,7 +814,7 @@ function detectCharacters_(text) {
     const first = name.split(' ')[0];
     if (STOPWORDS.indexOf(first) >= 0 && name.indexOf(' ') < 0) continue;
     const before = text.slice(0, m.index).replace(/\s+$/, '');
-    const sentenceStart = !before || /[.!?"\n:]$/.test(before);
+    const sentenceStart = !before || /[.!?"\n:(\[]$/.test(before);
     counts[name] = (counts[name] || 0) + 1;
     if (!sentenceStart) strong[name] = (strong[name] || 0) + 1;
   }
@@ -798,7 +841,7 @@ function matchCharacter_(name, characters) {
 
 function charactersIn_(text, characters) {
   return characters.filter(function (c) {
-    return new RegExp('(^|[^\\w])' + c.split(' ').pop().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^\\w]|$)').test(text);
+    return new RegExp('(^|[^\\w])' + c.split(' ').pop().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^\\w]|$)','i').test(text);
   });
 }
 
@@ -818,9 +861,9 @@ function normalizeStory_(story) {
   const SET = ['meadow', 'forest', 'beach', 'mountain', 'city', 'school', 'village', 'room', 'park', 'space'];
   const TIME = ['day', 'morning', 'dusk', 'night'];
   const WEATHER = ['clear', 'rain', 'snow'];
-  const EMO = ['neutral', 'happy', 'sad', 'angry', 'scared', 'surprised', 'love'];
-  const ACT = ['idle', 'walk', 'run', 'jump', 'dance', 'wave', 'sleep', 'sit'];
-  const MOOD = ['calm', 'happy', 'sad', 'angry', 'scared', 'surprised', 'love'];
+  const EMO = ['neutral', 'happy', 'sad', 'angry', 'scared', 'surprised', 'love', 'smug'];
+  const ACT = ['idle', 'walk', 'run', 'jump', 'dance', 'wave', 'sleep', 'sit', 'hips'];
+  const MOOD = ['calm', 'happy', 'sad', 'angry', 'scared', 'surprised', 'love', 'smug'];
   const COLORS = ['#FF8A65', '#4FC3F7', '#AED581', '#BA68C8', '#FFD54F', '#F06292'];
   const pick = function (v, list, def) { v = String(v || '').toLowerCase(); return list.indexOf(v) >= 0 ? v : def; };
 
@@ -832,6 +875,7 @@ function normalizeStory_(story) {
   const scenes = (story.scenes || []).slice(0, 60).map(function (s) {
     const sc = {
       source: clean_(s.source || [s.narration].concat((s.dialogues || []).map(function (d) { return d.text; })).join(' '), 1500),
+      bubbles: !!s.bubbles,
       narration: clean_(s.narration, 800),
       narrationAudio: /^[\w-]{10,100}$/.test(s.narrationAudio || '') ? s.narrationAudio : undefined,
       narrationKey: s.narrationKey ? clean_(s.narrationKey, 40) : undefined,
@@ -842,6 +886,8 @@ function normalizeStory_(story) {
       }).filter(function (c) { return c.name; }),
       dialogues: (s.dialogues || []).slice(0, 20).map(function (d) {
         const o = { speaker: clean_(d.speaker, 40) || 'Narator', text: clean_(d.text, 400) };
+        if (EMO.indexOf(d.emotion) >= 0) o.emotion = d.emotion;
+        if (ACT.indexOf(d.action) >= 0) o.action = d.action;
         if (/^[\w-]{10,100}$/.test(d.audio || '')) { o.audio = d.audio; o.audioKey = clean_(d.audioKey, 40); }
         return o;
       }).filter(function (d) { return d.text; })
@@ -920,7 +966,8 @@ function aiStory_(narration) {
     '{"characters":[{"name":"...","kind":"human|rabbit|turtle|cat|dog|bird|lion|tiger|elephant|monkey|bear|panda|mouse|fox|deer|mousedeer|frog|cow|goat|animal"}],"scenes":[{"narration":"kalimat narator singkat","setting":"meadow|forest|beach|mountain|city|school|village|room|park|space",',
     '"time":"day|morning|dusk|night","weather":"clear|rain|snow","mood":"calm|happy|sad|angry|scared|surprised|love",',
     '"characters":[{"name":"...","emotion":"neutral|happy|sad|angry|scared|surprised|love","action":"idle|walk|run|jump|dance|wave|sleep|sit"}],',
-    '"dialogues":[{"speaker":"nama karakter","text":"..."}]}]}',
+    '"bubbles":false,"dialogues":[{"speaker":"nama karakter","text":"...","emotion":"(opsional, sama seperti di atas + smug)","action":"(opsional, sama seperti di atas + hips)"}]}]}',
+    'Arahan dalam kurung seperti "(Kelinci, wajah angkuh, tangan di pinggang): ..." adalah pembicara + ekspresi + gerak; teksnya saja yang menjadi dialog. Jika arahan meminta balon teks/teks percakapan, isi "bubbles": true.',
     'Isi "kind" sesuai jenis tokoh (hewan atau manusia); teks dalam kurung adalah petunjuk gambar, jangan dibacakan.',
     'Aturan: maksimal 4 karakter per adegan, 3-20 adegan, gunakan bahasa yang sama dengan narasi, jangan menambah isi yang tidak ada di cerita.',
     'NARASI:', narration
